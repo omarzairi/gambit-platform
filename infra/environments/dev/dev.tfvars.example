@@ -1,0 +1,12 @@
+# Copy to dev.tfvars and adjust. Real *.tfvars files are gitignored;
+# only *.tfvars.example is committed.
+#
+# Note: secrets (Azure subscription/tenant/client id+secret) are NOT set here —
+# they come from environment variables (ARM_*). Region may come from
+# TF_VAR_location instead of this file; either works.
+
+name_prefix         = "gambit-dev"
+location            = "eastus"
+resource_group_name = "gambit-dev-rg"
+node_count          = 1
+node_size           = "Standard_B2s"

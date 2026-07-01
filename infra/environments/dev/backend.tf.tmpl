@@ -1,0 +1,23 @@
+# ---------------------------------------------------------------------------
+# Remote state backend (Azure Blob Storage) — TEMPLATE.
+#
+# Copy this file to `backend.tf` and fill in your storage details, then run
+# `terraform init`. `backend.tf` is gitignored because it contains
+# account-specific names.
+#
+# State locking is automatic with the azurerm backend (it uses a blob lease),
+# so no separate lock table is required.
+#
+# One-time setup of the state storage (example):
+#   az group create -n <RESOURCE_GROUP> -l <LOCATION>
+#   az storage account create -n <STORAGE_ACCOUNT> -g <RESOURCE_GROUP> -l <LOCATION> --sku Standard_LRS
+#   az storage container create -n <CONTAINER> --account-name <STORAGE_ACCOUNT>
+# ---------------------------------------------------------------------------
+terraform {
+  backend "azurerm" {
+    resource_group_name  = "<RESOURCE_GROUP>"
+    storage_account_name = "<STORAGE_ACCOUNT>"
+    container_name       = "<CONTAINER>"
+    key                  = "<KEY>" # e.g. gambit/dev.terraform.tfstate
+  }
+}
