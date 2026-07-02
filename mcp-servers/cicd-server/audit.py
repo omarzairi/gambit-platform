@@ -10,7 +10,7 @@ import config
 
 def record(tool: str, params: dict[str, Any], status: str, returncode: int | None = None) -> None:
     entry = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),  # noqa: UP017 — datetime.UTC requires Python 3.11+
         "tool": tool,
         "params": params,
         "status": status,

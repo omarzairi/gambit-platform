@@ -4,9 +4,8 @@ Only this module talks HTTP. Auth via GITHUB_TOKEN; never shells out.
 """
 from __future__ import annotations
 
-import httpx
-
 import config
+import httpx
 
 GITHUB_API = "https://api.github.com"
 _TIMEOUT = 30.0

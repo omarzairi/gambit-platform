@@ -1,7 +1,8 @@
-import httpx
+from __future__ import annotations
 
 import config
 import github_client as gh
+import httpx
 
 
 class _Resp:

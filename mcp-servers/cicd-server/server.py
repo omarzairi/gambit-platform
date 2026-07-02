@@ -6,11 +6,10 @@ non-destructive (no infra changes), so the Agent Core does not gate them.
 """
 from __future__ import annotations
 
-from mcp.server.fastmcp import FastMCP
-
 import config
 import github_client as gh
 from audit import record
+from mcp.server.fastmcp import FastMCP
 
 mcp = FastMCP("gambit-cicd", host=config.MCP_HOST, port=config.MCP_PORT)
 
