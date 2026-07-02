@@ -24,7 +24,7 @@ services:
     env_file:
       - .env
     volumes:
-      - infra-audit:/data
+      - cicd-audit:/data        # own audit log, kept separate from infra-server's
 
   agent-core:
     build: ./agent-core
@@ -43,3 +43,4 @@ services:
 
 volumes:
   infra-audit:
+  cicd-audit:
