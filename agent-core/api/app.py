@@ -1,0 +1,118 @@
+"""FastAPI app exposing the Gambit Agent Core.
+
+Endpoints:
+- POST /chat     {thread_id, message}   -> runs the graph for a thread.
+- POST /confirm  {thread_id, decision}  -> resumes a paused graph (HITL gate).
+- GET  /health
+
+The human-in-the-loop gate means a single logical turn can span two HTTP calls:
+`/chat` may return `status="awaiting_confirmation"`; the caller then POSTs
+`/confirm` with the same `thread_id` to resume. State is kept per `thread_id` by
+the graph's checkpointer (in-memory for Phase 1 — single process).
+"""
+from __future__ import annotations
+
+import asyncio
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi import FastAPI, HTTPException
+from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.types import Command
+from pydantic import BaseModel
+
+import config
+from graph.build import build_graph
+from mcp_client.client import load_tools
+
+
+class ChatRequest(BaseModel):
+    thread_id: str
+    message: str
+
+
+class ConfirmRequest(BaseModel):
+    thread_id: str
+    decision: str
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.graph = None
+    app.state.graph_lock = asyncio.Lock()
+    yield
+
+
+app = FastAPI(title="Gambit Agent Core", version="0.1.0", lifespan=lifespan)
+
+
+async def _get_graph(app: FastAPI):
+    """Lazily build the graph on first use (so /health works before MCP is up)."""
+    if app.state.graph is None:
+        async with app.state.graph_lock:
+            if app.state.graph is None:
+                try:
+                    tools = await load_tools()
+                except Exception as exc:  # MCP server unreachable, etc.
+                    raise HTTPException(
+                        status_code=503,
+                        detail=f"Could not connect to the Infra MCP server: {exc}",
+                    )
+                app.state.graph = build_graph(tools)
+    return app.state.graph
+
+
+def _last_ai_text(result: dict[str, Any]) -> str:
+    for msg in reversed(result.get("messages", [])):
+        if isinstance(msg, AIMessage):
+            content = msg.content
+            if isinstance(content, list):
+                return "\n".join(
+                    part.get("text", "") if isinstance(part, dict) else str(part)
+                    for part in content
+                ).strip()
+            return str(content).strip()
+    return ""
+
+
+async def _respond(graph, inputs, thread_id: str) -> dict[str, Any]:
+    cfg = {"configurable": {"thread_id": thread_id}}
+    try:
+        result = await graph.ainvoke(inputs, cfg)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Agent error: {exc}")
+
+    interrupts = result.get("__interrupt__")
+    if not interrupts:
+        snapshot = await graph.aget_state(cfg)
+        interrupts = getattr(snapshot, "interrupts", None)
+
+    if interrupts:
+        first = interrupts[0]
+        value = getattr(first, "value", first)
+        return {"status": "awaiting_confirmation", "thread_id": thread_id, "interrupt": value}
+
+    return {"status": "complete", "thread_id": thread_id, "response": _last_ai_text(result)}
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+
+@app.post("/chat")
+async def chat(req: ChatRequest):
+    graph = await _get_graph(app)
+    return await _respond(graph, {"messages": [HumanMessage(content=req.message)]}, req.thread_id)
+
+
+@app.post("/confirm")
+async def confirm(req: ConfirmRequest):
+    graph = await _get_graph(app)
+    return await _respond(graph, Command(resume=req.decision), req.thread_id)
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host=config.AGENT_HOST, port=config.AGENT_PORT)
