@@ -12,11 +12,11 @@ The foundational slice of the platform: **you chat with an agent, it plans and
 provisions Azure infrastructure via Terraform, and it cannot make a destructive
 change without your explicit confirmation.**
 
-| Vision module | Phase 1 status |
+| Vision module | Status |
 |---------------|----------------|
 | A — Agent Core | ✅ LangGraph + FastAPI, HITL gate, pluggable LLM |
 | B — Infra Provisioning & Networking | ✅ Terraform modules (network/aks/iam) + Infra MCP server |
-| C — CI/CD | 🟡 build+test CI skeleton only (scans in Phase 2) |
+| C — CI/CD | 🟢 security-gated CI + CI/CD MCP server (deploy stage deferred) |
 | D — Code Intelligence | ⬜ placeholder (Phase 3) |
 | E — MLOps | ⬜ placeholder (Phase 4) |
 | F — Observability & Auto-Remediation | ⬜ placeholder (Phase 4–5) |
@@ -160,11 +160,27 @@ set `ANTHROPIC_API_KEY`, `docker compose up --build`, then POST to `/chat` and
 
 ---
 
+## Phase 2 — CI/CD & Security (slice A + B)
+
+**Security-gated CI.** `security.yml` runs on every push/PR and blocks on high
+severity: Gitleaks (secrets), Semgrep (`--config auto --error`), Trivy `fs`
+(deps) + `config` (IaC over `infra/`) + `image` (built service images). Syft
+SBOMs are uploaded as artifacts; Cosign signing + ACR push run only when
+`ACR_*` repo secrets exist (green without a cloud account). `ci.yml` adds ruff
+lint + coverage.
+
+**CI/CD MCP server** (`mcp-servers/cicd-server/`, :8001) wraps the GitHub Actions
+REST API: `trigger_pipeline`, `get_pipeline_status`, `get_scan_report`. These are
+non-destructive, so the agent calls them without the human gate. The Agent Core
+now connects to both `infra` and `cicd` MCP servers through one client.
+
+Deferred to a later slice: ArgoCD GitOps + Kyverno (needs live AKS), SonarQube,
+`approve_deploy`, and provisioning ACR.
+
+---
+
 ## What comes next
 
-- **Phase 2 — CI/CD & Security:** full GitHub Actions pipeline with Trivy /
-  SonarQube / Gitleaks / Semgrep gates, ArgoCD GitOps deploy + Kyverno, an MCP
-  "CI/CD" server, and the MCP-side approval token.
 - **Phase 3 — Code Intelligence:** RAG ingestion + analysis service, wired into
   CI as a PR-review stage; MCP "Code Intel" server.
 - **Phase 4 — MLOps + Observability:** Airflow + Prometheus/Grafana on AKS, an
