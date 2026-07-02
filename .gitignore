@@ -51,11 +51,11 @@ audit.log
 
 # ---- superpowers SDD scratch ----
 .superpowers/
+docs/superpowers/
 
 # ---- Node / frontend ----
 node_modules/
 frontend/dist/
-docs/superpowers/
 frontend/.vite/
 
 # ---- Editors / OS ----
