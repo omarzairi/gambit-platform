@@ -86,6 +86,7 @@ jobs:
           ignore-unfixed: true
           trivyignores: cicd/security/.trivyignore
       - name: Generate SBOM (syft) — informational
+        continue-on-error: true  # SBOM is informational; a failure must not fail the image job
         uses: anchore/sbom-action@v0
         with:
           image: gambit-${{ matrix.name }}:ci
