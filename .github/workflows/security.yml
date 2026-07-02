@@ -32,6 +32,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Semgrep scan
+        # `--config auto` fetches the ruleset from the Semgrep registry at run time,
+        # so results can drift even with the image pinned. Switch to a pinned ruleset
+        # if strict reproducibility becomes a requirement.
         run: semgrep scan --config auto --error --verbose
 
   deps:
