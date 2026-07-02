@@ -1,3 +1,10 @@
 # Accepted Trivy findings. Each entry MUST have a justification comment and,
 # ideally, a review date. Format: one CVE / check ID per line.
-# (empty for now — nothing accepted yet)
+
+# AKS API server authorized IP ranges (reviewed 2026-07-02).
+# The trusted-admin IP set is operator/environment-specific and cannot be
+# hardcoded in a reusable module; it is supplied per-environment at deploy time
+# via api_server_access_profile. RBAC (AZU-0042) and a network policy (AZU-0043)
+# ARE enforced in infra/modules/aks. Both id forms listed to be safe.
+AVD-AZU-0041
+AZU-0041
