@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import config
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
@@ -24,7 +25,6 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.types import Command, interrupt
 
-import config
 from graph.state import AgentState
 
 DESTRUCTIVE_TOOLS = {"terraform_apply", "terraform_destroy"}

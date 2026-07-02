@@ -5,9 +5,8 @@ server's tools as LangChain tools the LangGraph agent can bind and call.
 """
 from __future__ import annotations
 
-from langchain_mcp_adapters.client import MultiServerMCPClient
-
 import config
+from langchain_mcp_adapters.client import MultiServerMCPClient
 
 
 def build_mcp_client() -> MultiServerMCPClient:

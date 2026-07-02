@@ -12,13 +12,12 @@ on this server is planned for Phase 2 (vision §5.2 / §9).
 """
 from __future__ import annotations
 
-from typing import Callable
-
-from mcp.server.fastmcp import FastMCP
+from collections.abc import Callable
 
 import config
 import terraform_runner as tf
 from audit import record
+from mcp.server.fastmcp import FastMCP
 from terraform_runner import CommandResult
 
 mcp = FastMCP("gambit-infra", host=config.MCP_HOST, port=config.MCP_PORT)

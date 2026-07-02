@@ -4,10 +4,9 @@ These cover the pure decision logic (no LLM / no MCP needed): destructive
 actions must route to the human gate, read-only actions bypass it, and the
 approval parser is strict.
 """
+import graph.build as gb
 from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.graph import END
-
-import graph.build as gb
 
 
 def _ai_with_tool(name: str) -> AIMessage:
