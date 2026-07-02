@@ -1,6 +1,6 @@
-"""Client for the Infra MCP server.
+"""Client for Gambit's MCP servers (infra + cicd).
 
-Uses `langchain-mcp-adapters` to connect over streamable-HTTP and expose the
+Uses `langchain-mcp-adapters` to connect over streamable-HTTP and expose each
 server's tools as LangChain tools the LangGraph agent can bind and call.
 """
 from __future__ import annotations
@@ -25,6 +25,6 @@ def build_mcp_client() -> MultiServerMCPClient:
 
 
 async def load_tools():
-    """Fetch the Infra server's tools as LangChain tools."""
+    """Fetch tools from all configured MCP servers as LangChain tools."""
     client = build_mcp_client()
     return await client.get_tools()
