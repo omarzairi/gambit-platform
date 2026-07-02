@@ -23,7 +23,11 @@ ENV INFRA_DIR=/infra \
     AUDIT_LOG_PATH=/data/audit.log \
     MCP_INFRA_HOST=0.0.0.0 \
     MCP_INFRA_PORT=8000
-RUN mkdir -p /data
+# Run as non-root; the /data audit-log volume must be writable by that user.
+RUN useradd --create-home --uid 10001 appuser \
+    && mkdir -p /data /infra \
+    && chown appuser /data /infra
+USER appuser
 
 EXPOSE 8000
 CMD ["python", "server.py"]
