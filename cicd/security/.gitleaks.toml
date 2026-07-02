@@ -1,0 +1,18 @@
+# Gitleaks config for Gambit. Extends the default ruleset and allowlists
+# known-safe placeholders (e.g. .env.example).
+title = "Gambit gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allowlisted paths and placeholders"
+paths = [
+  '''\.env\.example$''',
+  '''.*\.tfvars\.example$''',
+  '''docs/.*''',
+]
+regexes = [
+  '''sk-ant-\.\.\.''',        # placeholder API key in .env.example
+  '''<[A-Z_]+>''',             # <RESOURCE_GROUP>, <STORAGE_ACCOUNT>, etc.
+]

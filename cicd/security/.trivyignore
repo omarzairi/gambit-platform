@@ -1,0 +1,3 @@
+# Accepted Trivy findings. Each entry MUST have a justification comment and,
+# ideally, a review date. Format: one CVE / check ID per line.
+# (empty for now — nothing accepted yet)
