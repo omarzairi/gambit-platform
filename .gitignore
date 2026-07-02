@@ -7,6 +7,10 @@
 
 # ---- Terraform ----
 **/.terraform/*
+# Lock files are gitignored for this scaffold: they are generated per-platform
+# and a single-OS lock would break cross-platform CI. Provider versions are
+# still pinned via `~> 4.0` in each module's versions.tf.
+**/.terraform.lock.hcl
 *.tfstate
 *.tfstate.*
 crash.log
