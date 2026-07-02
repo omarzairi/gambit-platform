@@ -1,0 +1,8 @@
+# Repo-root ruff config. Lenient rule set focused on real problems.
+target-version = "py312"
+line-length = 100
+extend-exclude = ["**/.terraform/**", "frontend", "docs"]
+
+[lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]  # long lines are not a build-breaker

@@ -20,7 +20,12 @@ resource "azurerm_kubernetes_cluster" "this" {
     type = "SystemAssigned"
   }
 
+  # Security baselines flagged by the trivy config scan (AZU-0042 / AZU-0043).
+  role_based_access_control_enabled = true
+
   network_profile {
     network_plugin = "kubenet"
+    # calico works with kubenet (azure network policy requires azure CNI)
+    network_policy = "calico"
   }
 }

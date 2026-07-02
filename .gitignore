@@ -49,6 +49,10 @@ build/
 audit.log
 *.log
 
+# ---- superpowers SDD scratch ----
+.superpowers/
+docs/superpowers/
+
 # ---- Node / frontend ----
 node_modules/
 frontend/dist/

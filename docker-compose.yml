@@ -17,6 +17,15 @@ services:
       - ./infra:/infra          # terraform environments (read/written by the CLI)
       - infra-audit:/data       # persists audit.log across restarts
 
+  cicd-server:
+    build: ./mcp-servers/cicd-server
+    ports:
+      - "8001:8001"
+    env_file:
+      - .env
+    volumes:
+      - cicd-audit:/data        # own audit log, kept separate from infra-server's
+
   agent-core:
     build: ./agent-core
     ports:
@@ -27,8 +36,11 @@ services:
       # Override the .env value so the agent reaches the MCP server over the
       # compose network (service name), not localhost.
       MCP_INFRA_URL: http://infra-server:8000/mcp
+      CICD_MCP_URL: http://cicd-server:8001/mcp
     depends_on:
       - infra-server
+      - cicd-server
 
 volumes:
   infra-audit:
+  cicd-audit:

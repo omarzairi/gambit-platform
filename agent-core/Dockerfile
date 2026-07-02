@@ -7,6 +7,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
+# Run as a non-root user (defense-in-depth; semgrep dockerfile.missing-user).
+RUN useradd --create-home --uid 10001 appuser
+USER appuser
+
 ENV AGENT_HOST=0.0.0.0 \
     AGENT_PORT=8080
 

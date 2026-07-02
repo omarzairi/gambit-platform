@@ -4,10 +4,9 @@ These cover the pure decision logic (no LLM / no MCP needed): destructive
 actions must route to the human gate, read-only actions bypass it, and the
 approval parser is strict.
 """
+import graph.build as gb
 from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.graph import END
-
-import graph.build as gb
 
 
 def _ai_with_tool(name: str) -> AIMessage:
@@ -69,3 +68,10 @@ def test_latest_plan_output_found():
 def test_latest_plan_output_absent():
     messages = [AIMessage(content="hi")]
     assert gb._latest_plan_output(messages) is None
+
+
+def test_cicd_tools_are_not_gated():
+    # CI/CD tools are non-destructive; they must route straight to `tools`.
+    for name in ["get_pipeline_status", "trigger_pipeline", "get_scan_report"]:
+        state = {"messages": [_ai_with_tool(name)]}
+        assert gb.route_after_agent(state) == "tools"

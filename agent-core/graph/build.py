@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import config
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
@@ -24,7 +25,6 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.types import Command, interrupt
 
-import config
 from graph.state import AgentState
 
 DESTRUCTIVE_TOOLS = {"terraform_apply", "terraform_destroy"}
@@ -39,6 +39,9 @@ SYSTEM_PROMPT = (
     "require explicit human confirmation before they execute. Call them only when "
     "the user's intent is clear and a plan has been produced.\n"
     "- Use `terraform_state_show` to inspect existing resources.\n"
+    "- You can also drive CI/CD: `trigger_pipeline` starts a GitHub Actions run, "
+    "`get_pipeline_status` reports run status, and `get_scan_report` summarizes "
+    "the security scan results. These are safe and do not require confirmation.\n"
     "- Be concise: report what you did, what changed, and any follow-up."
 )
 

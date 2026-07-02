@@ -16,14 +16,13 @@ import asyncio
 from contextlib import asynccontextmanager
 from typing import Any
 
+import config
 from fastapi import FastAPI, HTTPException
+from graph.build import build_graph
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
-from pydantic import BaseModel
-
-import config
-from graph.build import build_graph
 from mcp_client.client import load_tools
+from pydantic import BaseModel
 
 
 class ChatRequest(BaseModel):
@@ -57,7 +56,7 @@ async def _get_graph(app: FastAPI):
                     raise HTTPException(
                         status_code=503,
                         detail=f"Could not connect to the Infra MCP server: {exc}",
-                    )
+                    ) from exc
                 app.state.graph = build_graph(tools)
     return app.state.graph
 
@@ -80,7 +79,7 @@ async def _respond(graph, inputs, thread_id: str) -> dict[str, Any]:
     try:
         result = await graph.ainvoke(inputs, cfg)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Agent error: {exc}")
+        raise HTTPException(status_code=500, detail=f"Agent error: {exc}") from exc
 
     interrupts = result.get("__interrupt__")
     if not interrupts:
