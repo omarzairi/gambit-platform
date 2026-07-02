@@ -28,7 +28,7 @@ jobs:
   sast:
     name: SAST (semgrep)
     runs-on: ubuntu-latest
-    container: semgrep/semgrep
+    container: semgrep/semgrep:1.90.0  # pinned for reproducibility; bump periodically for newer rules
     steps:
       - uses: actions/checkout@v4
       - name: Semgrep scan
