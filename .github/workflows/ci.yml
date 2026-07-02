@@ -1,7 +1,7 @@
 name: CI
 
-# Phase 1 CI: build + test only. Security scans (Trivy, SonarQube, Gitleaks,
-# Semgrep, SBOM, image signing) are added in Phase 2.
+# Build + test gates: lint (ruff), pytest + coverage, terraform validate, docker
+# build. Security scans (gitleaks, semgrep, trivy, SBOM, cosign) live in security.yml.
 
 on:
   push:
