@@ -72,6 +72,8 @@ jobs:
             context: ./agent-core
           - name: infra-server
             context: ./mcp-servers/infra-server
+          - name: cicd-server
+            context: ./mcp-servers/cicd-server
     steps:
       - uses: actions/checkout@v4
       - name: Build image

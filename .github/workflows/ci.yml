@@ -43,6 +43,12 @@ jobs:
           pip install -r requirements.txt pytest-cov
           pytest -q --cov=. --cov-report=term-missing
 
+      - name: CI/CD MCP Server — install & test
+        working-directory: mcp-servers/cicd-server
+        run: |
+          pip install -r requirements.txt pytest-cov
+          pytest -q --cov=. --cov-report=term-missing
+
   terraform-validate:
     name: Terraform fmt + validate
     runs-on: ubuntu-latest
@@ -80,3 +86,6 @@ jobs:
 
       - name: Build Infra MCP Server image
         run: docker build -t gambit-infra-server ./mcp-servers/infra-server
+
+      - name: Build CI/CD MCP Server image
+        run: docker build -t gambit-cicd-server ./mcp-servers/cicd-server
