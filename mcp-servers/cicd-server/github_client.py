@@ -40,7 +40,7 @@ def trigger_pipeline(workflow: str, ref: str = "main") -> dict:
 
 def get_pipeline_status(run_id: int | None = None) -> dict:
     try:
-        if run_id:
+        if run_id is not None:
             resp = httpx.get(_repo_url(f"/actions/runs/{run_id}"), headers=_headers(), timeout=_TIMEOUT)
             resp.raise_for_status()
             raw_runs = [resp.json()]
@@ -67,7 +67,7 @@ def get_pipeline_status(run_id: int | None = None) -> dict:
 
 def get_scan_report(run_id: int | None = None) -> dict:
     try:
-        if not run_id:
+        if run_id is None:
             latest = httpx.get(_repo_url("/actions/runs?per_page=1"), headers=_headers(), timeout=_TIMEOUT)
             latest.raise_for_status()
             runs = latest.json().get("workflow_runs", [])
