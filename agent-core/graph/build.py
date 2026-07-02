@@ -39,6 +39,9 @@ SYSTEM_PROMPT = (
     "require explicit human confirmation before they execute. Call them only when "
     "the user's intent is clear and a plan has been produced.\n"
     "- Use `terraform_state_show` to inspect existing resources.\n"
+    "- You can also drive CI/CD: `trigger_pipeline` starts a GitHub Actions run, "
+    "`get_pipeline_status` reports run status, and `get_scan_report` summarizes "
+    "the security scan results. These are safe and do not require confirmation.\n"
     "- Be concise: report what you did, what changed, and any follow-up."
 )
 

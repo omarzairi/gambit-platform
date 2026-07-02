@@ -15,7 +15,11 @@ def build_mcp_client() -> MultiServerMCPClient:
             "infra": {
                 "transport": "streamable_http",
                 "url": config.MCP_INFRA_URL,
-            }
+            },
+            "cicd": {
+                "transport": "streamable_http",
+                "url": config.CICD_MCP_URL,
+            },
         }
     )
 
