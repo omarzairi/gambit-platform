@@ -3,6 +3,7 @@ FROM python:3.12-slim
 # ---- Terraform CLI ----
 ARG TERRAFORM_VERSION=1.9.8
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends curl unzip ca-certificates \
     && curl -fsSL "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip" -o /tmp/tf.zip \
     && unzip /tmp/tf.zip -d /usr/local/bin \
