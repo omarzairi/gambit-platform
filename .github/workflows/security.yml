@@ -60,3 +60,76 @@ jobs:
           severity: CRITICAL,HIGH
           exit-code: "1"
           trivyignores: cicd/security/.trivyignore
+
+  image:
+    name: Image build + scan (trivy image)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: agent-core
+            context: ./agent-core
+          - name: infra-server
+            context: ./mcp-servers/infra-server
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t gambit-${{ matrix.name }}:ci ${{ matrix.context }}
+      - name: Trivy image scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: image
+          image-ref: gambit-${{ matrix.name }}:ci
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
+          trivyignores: cicd/security/.trivyignore
+      - name: Generate SBOM (syft) — informational
+        uses: anchore/sbom-action@v0
+        with:
+          image: gambit-${{ matrix.name }}:ci
+          format: spdx-json
+          artifact-name: sbom-${{ matrix.name }}.spdx.json
+
+  sign-push:
+    name: Cosign sign + push to ACR (conditional)
+    runs-on: ubuntu-latest
+    needs: [secrets, sast, deps, iac, image]
+    if: github.ref == 'refs/heads/main'
+    env:
+      ACR_LOGIN_SERVER: ${{ secrets.ACR_LOGIN_SERVER }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Guard on ACR secrets
+        id: guard
+        run: |
+          if [ -n "$ACR_LOGIN_SERVER" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "ACR secrets not set — skipping push/sign (expected until ACR is provisioned)."
+          fi
+      - name: Login to ACR
+        if: steps.guard.outputs.enabled == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ secrets.ACR_LOGIN_SERVER }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+      - name: Install cosign
+        if: steps.guard.outputs.enabled == 'true'
+        uses: sigstore/cosign-installer@v3
+      - name: Build, push, sign
+        if: steps.guard.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          services="agent-core:./agent-core infra-server:./mcp-servers/infra-server cicd-server:./mcp-servers/cicd-server"
+          for entry in $services; do
+            name="${entry%%:*}"; ctx="${entry#*:}"
+            [ -d "$ctx" ] || { echo "skip $name (no context yet)"; continue; }
+            img="$ACR_LOGIN_SERVER/gambit-$name:${{ github.sha }}"
+            docker build -t "$img" "$ctx"
+            docker push "$img"
+            cosign sign --yes "$img"
+          done
