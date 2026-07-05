@@ -1,0 +1,4 @@
+numpy>=1.26
+
+# --- dev/test only ---
+pytest>=8.0.0

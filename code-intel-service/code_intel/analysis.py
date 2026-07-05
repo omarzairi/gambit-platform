@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+import json
+import re
+from typing import Any, Protocol
+
+from . import config
+from .embeddings import get_embedder
+from .ingestion import chunk_repo
+from .models import Category, Chunk, Finding, Severity
+from .store import InMemoryVectorStore
+
+_SECRET_RE = re.compile(
+    r"(password|api_key|apikey|secret|token)\s*=\s*['\"][^'\"]+['\"]", re.IGNORECASE
+)
+_MARKER_RE = re.compile(r"\b(TODO|FIXME|XXX)\b")
+_BARE_EXCEPT_RE = re.compile(r"except\s*:")
+_SWALLOW_EXCEPT_RE = re.compile(r"except\s+\w+\s*:\s*pass")
+_HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+
+
+class Analyzer(Protocol):
+    def analyze(self, chunks: list[Chunk], query: str) -> list[Finding]: ...
+
+
+class HeuristicAnalyzer:
+    """Offline, deterministic pattern scanner (no network)."""
+
+    def analyze(self, chunks: list[Chunk], query: str) -> list[Finding]:
+        findings: list[Finding] = []
+        for chunk in chunks:
+            for offset, raw in enumerate(chunk.code.splitlines()):
+                findings.extend(self._scan(chunk.path, chunk.start_line + offset, raw.strip()))
+        return findings
+
+    def _scan(self, path: str, line_no: int, line: str) -> list[Finding]:
+        out: list[Finding] = []
+        if _BARE_EXCEPT_RE.match(line) or _SWALLOW_EXCEPT_RE.match(line):
+            out.append(Finding(path, line_no, Severity.MEDIUM, Category.ERROR_HANDLING,
+                               "Bare or silently-swallowed except hides errors.",
+                               "Catch a specific exception and log or handle it."))
+        if "eval(" in line or "exec(" in line:
+            out.append(Finding(path, line_no, Severity.HIGH, Category.SECURITY,
+                               "Use of eval/exec can execute arbitrary code.",
+                               "Replace with a safe parser or explicit dispatch."))
+        if _SECRET_RE.search(line):
+            out.append(Finding(path, line_no, Severity.HIGH, Category.SECURITY,
+                               "Possible hardcoded secret.",
+                               "Load from environment or a secret manager."))
+        if _MARKER_RE.search(line):
+            out.append(Finding(path, line_no, Severity.LOW, Category.MAINTAINABILITY,
+                               "Unresolved TODO/FIXME marker.", None))
+        return out
+
+
+class LLMAnalyzer:
+    """Real analyzer using the pluggable LangChain chat model (lazy import)."""
+
+    def __init__(self, provider: str, model: str) -> None:
+        self.provider = provider
+        self.model = model
+
+    def analyze(self, chunks: list[Chunk], query: str) -> list[Finding]:
+        from langchain.chat_models import init_chat_model
+
+        llm = init_chat_model(self.model, model_provider=self.provider)
+        context = "\n\n".join(
+            f"# {c.path}:{c.start_line} ({c.symbol})\n{c.code}" for c in chunks
+        )
+        resp = llm.invoke(_build_prompt(query, context))
+        content = resp.content if hasattr(resp, "content") else str(resp)
+        return _parse_findings(content if isinstance(content, str) else str(content))
+
+
+def _build_prompt(query: str, context: str) -> str:
+    return (
+        "You are a senior code reviewer. Analyze the following code for bugs, "
+        "security issues, and code smells.\n"
+        f"Focus: {query}\n\n"
+        "Return ONLY a JSON array of objects with keys: file, line, severity "
+        "(low|medium|high|critical), category (security|error-handling|"
+        "maintainability|performance|correctness), explanation, suggested_fix.\n\n"
+        f"CODE:\n{context}"
+    )
+
+
+def _to_severity(value: Any) -> Severity:
+    try:
+        return Severity(str(value).lower())
+    except ValueError:
+        return Severity.LOW
+
+
+def _to_category(value: Any) -> Category:
+    try:
+        return Category(str(value).lower().replace("_", "-"))
+    except ValueError:
+        return Category.CORRECTNESS
+
+
+def _parse_findings(text: str) -> list[Finding]:
+    start, end = text.find("["), text.rfind("]")
+    if start == -1 or end == -1 or end < start:
+        return []
+    try:
+        raw = json.loads(text[start:end + 1])
+    except json.JSONDecodeError:
+        return []
+    findings: list[Finding] = []
+    for item in raw:
+        try:
+            findings.append(Finding(
+                file=str(item["file"]),
+                line=int(item.get("line", 0)),
+                severity=_to_severity(item.get("severity")),
+                category=_to_category(item.get("category")),
+                explanation=str(item.get("explanation", "")),
+                suggested_fix=item.get("suggested_fix"),
+            ))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return findings
+
+
+def get_analyzer() -> Analyzer:
+    name = config.analyzer_name()
+    if name == "heuristic":
+        return HeuristicAnalyzer()
+    if name == "llm":
+        return LLMAnalyzer(config.llm_provider(), config.llm_model())
+    raise ValueError(f"Unsupported analyzer: {name!r}")
+
+
+def analyze_repo(path: str, query: str = "general code review", top_k: int = 20) -> list[Finding]:
+    chunks = chunk_repo(path)
+    if not chunks:
+        return []
+    embedder = get_embedder()
+    store = InMemoryVectorStore()
+    store.add(chunks, embedder.embed([c.code for c in chunks]))
+    query_vec = embedder.embed([query])[0]
+    retrieved = [c for c, _ in store.search(query_vec, top_k)]
+    return get_analyzer().analyze(retrieved, query)
+
+
+def analyze_diff(diff: str, query: str = "review changed code") -> list[Finding]:
+    chunks = _chunks_from_diff(diff)
+    if not chunks:
+        return []
+    return get_analyzer().analyze(chunks, query)
+
+
+def _chunks_from_diff(diff: str) -> list[Chunk]:
+    chunks: list[Chunk] = []
+    current_file = "unknown"
+    new_line = 0
+    for line in diff.splitlines():
+        if line.startswith("+++ "):
+            path = line[4:].strip()
+            current_file = path[2:] if path.startswith("b/") else path
+        elif line.startswith("@@"):
+            match = _HUNK_RE.match(line)
+            new_line = int(match.group(1)) if match else 0
+        elif line.startswith("+"):
+            chunks.append(Chunk(current_file, "diff", new_line, new_line, line[1:]))
+            new_line += 1
+        elif line.startswith("-"):
+            continue
+        else:
+            new_line += 1
+    return chunks
