@@ -1,0 +1,6 @@
+mcp>=1.9.0
+python-dotenv>=1.0.1
+-e ../../code-intel-service
+
+# --- dev/test only ---
+pytest>=8.0.0
