@@ -49,6 +49,18 @@ jobs:
           pip install -r requirements.txt pytest-cov==7.1.0
           pytest -q --cov=. --cov-report=term-missing
 
+      - name: Code-Intel Service — install & test
+        working-directory: code-intel-service
+        run: |
+          pip install -r requirements.txt pytest-cov==7.1.0
+          pytest -q --cov=. --cov-report=term-missing
+
+      - name: Code-Intel MCP Server — install & test
+        working-directory: mcp-servers/code-intel-server
+        run: |
+          pip install -r requirements.txt pytest-cov==7.1.0
+          pytest -q --cov=. --cov-report=term-missing
+
   terraform-validate:
     name: Terraform fmt + validate
     runs-on: ubuntu-latest
