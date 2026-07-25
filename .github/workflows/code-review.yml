@@ -1,0 +1,91 @@
+name: Code Review
+
+# PR-triggered gate: runs the code_intel engine over the PR diff, posts inline
+# review comments plus a sticky summary, and fails when a high/critical finding
+# survives suppression. The heuristic analyzer is the gate because it is
+# deterministic and offline; the LLM pass is advisory only and runs solely when
+# ANTHROPIC_API_KEY is set, so the check never depends on a model's mood.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write  # required to post review + summary comments
+
+jobs:
+  code-intel-review:
+    name: Code-intel PR review
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PR: ${{ github.event.pull_request.number }}
+      REPO: ${{ github.repository }}
+      # Fork PRs get a read-only token, so comment posting would fail. The fix
+      # (pull_request_target) would run untrusted code with a write token, so we
+      # analyze and gate forks but skip commenting on them.
+      CAN_COMMENT: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Install code-intel engine
+        run: pip install -e code-intel-service
+
+      - name: Fetch PR diff
+        run: gh pr diff "$PR" > pr.patch
+
+      - name: Analyze diff
+        id: analyze
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          advisory=""
+          if [ -n "$ANTHROPIC_API_KEY" ]; then advisory="--advisory-llm"; fi
+          rc=0
+          python -m code_intel review \
+            --diff-file pr.patch \
+            --ignore-file cicd/security/.code-intelignore \
+            --block-on high,critical \
+            --format github-review $advisory > payload.json || rc=$?
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          echo "blocking=$(jq -r '.blocking_count' payload.json)" >> "$GITHUB_OUTPUT"
+
+      # Comments post BEFORE the gate fails — a red check with no comment tells
+      # the developer nothing. Hence no `if: success()` on these two steps.
+      - name: Upsert sticky summary comment
+        if: env.CAN_COMMENT == 'true'
+        run: |
+          jq -r '.summary' payload.json > summary.md
+          existing=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+            --jq 'map(select(.body | startswith("<!-- gambit-code-intel-review -->"))) | .[0].id // empty')
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$existing" -F body=@summary.md
+          else
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@summary.md
+          fi
+
+      - name: Post inline review comments
+        if: env.CAN_COMMENT == 'true'
+        run: |
+          if [ "$(jq '.review.comments | length' payload.json)" -eq 0 ]; then
+            echo "No inline comments to post."
+            exit 0
+          fi
+          jq '.review' payload.json > review.json
+          gh api -X POST "repos/$REPO/pulls/$PR/reviews" --input review.json \
+            || echo "::warning::inline review rejected; findings remain in the summary comment"
+
+      - name: Enforce gate
+        if: always()
+        run: |
+          if [ "${{ steps.analyze.outputs.rc }}" != "0" ]; then
+            echo "::error::${{ steps.analyze.outputs.blocking }} blocking code-intel finding(s) on changed lines"
+            exit 1
+          fi
+          echo "No blocking findings."
