@@ -122,6 +122,16 @@ def test_unknown_block_on_severity_raises(tmp_path):
         assert "hgih" in str(exc)
 
 
+def test_empty_block_on_raises_instead_of_blocking_nothing(tmp_path):
+    """An empty --block-on would report findings and still exit 0 — fail closed."""
+    for value in ("", ","):
+        try:
+            _run(tmp_path, DIFF_WITH_EVAL, "--block-on", value)
+            raise AssertionError(f"expected ValueError for --block-on {value!r}")
+        except ValueError as exc:
+            assert "no severities" in str(exc)
+
+
 def test_non_utf8_diff_file_does_not_raise(tmp_path):
     """A PR touching a cp1252 file must not crash the gate with a traceback."""
     path = tmp_path / "pr.patch"

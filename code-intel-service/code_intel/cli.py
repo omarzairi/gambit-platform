@@ -44,6 +44,12 @@ def _parse_block_on(value: str) -> set:
         except ValueError as exc:
             valid = ", ".join(s.value for s in Severity)
             raise ValueError(f"unknown severity in --block-on: {name!r} (expected: {valid})") from exc
+    if not out:
+        # An empty set would report high findings and still exit 0 — the gate
+        # would look green while enforcing nothing, which is the exact failure
+        # this function exists to prevent. Fail closed.
+        valid = ", ".join(s.value for s in Severity)
+        raise ValueError(f"--block-on named no severities: {value!r} (expected one or more of: {valid})")
     return out
 
 
