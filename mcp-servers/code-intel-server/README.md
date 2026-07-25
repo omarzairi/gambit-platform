@@ -12,11 +12,21 @@ Every call is appended to `audit.log` (who/what/when/params/result).
 
 ## Run
 
-Locally (the engine is a separate package and must be installed explicitly):
+Locally — **requires Python 3.12+**, because `code-intel-service/pyproject.toml`
+pins `requires-python = ">=3.12"`. The engine is a separate package and must be
+installed explicitly:
 ```bash
 pip install -e ../../code-intel-service -r requirements.txt
 python server.py
 ```
+
+On this repo's local dev interpreter (Python 3.9) that install cannot resolve,
+and it is not needed: `conftest.py` puts `code-intel-service/` on `sys.path`, so
+the tests run against the engine source with nothing installed.
+```bash
+py -3.9 -m pytest          # from this directory
+```
+Running `server.py` itself still needs 3.12+ plus `mcp` — use the container below.
 
 As a container — note the **repo-root build context**, needed because the image
 also copies `code-intel-service/`:
