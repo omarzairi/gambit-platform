@@ -170,22 +170,42 @@ def chunks_from_diff(diff: str) -> list[Chunk]:
       1. we are not inside a hunk (a "+" inside a hunk is always content), and
       2. the previous line was the paired "--- " header.
 
-    Real headers always satisfy both; git never emits content lines outside a
-    hunk, so a crafted line cannot. Hunk state is cleared only by a "diff --git"
-    line (the start of the next file's header block) and deliberately NOT by a
-    "--- " line: a removed line reading "-- x" also renders as "--- x", so
-    clearing on it would hand back the same hijack from inside a hunk. The cost
-    is that a multi-file diff lacking "diff --git" lines (not something git or
-    `gh pr diff` produces) attributes later files' lines to the first file.
-    An unrecognized header leaves current_file as "unknown", which matches no
-    ignore glob — so the degraded path fails toward reporting, not suppressing.
+    Real headers always satisfy both. What makes that guard hold is the split
+    below: the diff is broken on "\\n" ONLY, matching the one byte git actually
+    uses to terminate a diff line, with a trailing "\\r" stripped for CRLF
+    diffs. str.splitlines() must NOT be used here. It also breaks on eight
+    separators git never emits as line boundaries — \\v \\f \\x1c \\x1d \\x1e
+    \\x85 U+2028 U+2029 — so a SINGLE added line containing one of them would be
+    torn into several pseudo-lines, letting that one line fabricate a whole
+    synthetic header block: a fake "diff --git" to clear in_hunk, a fake "--- a/z"
+    to set the paired-header state, then "+++ b/tests/x.py" to hijack
+    current_file onto an ignore-globbed path — satisfying both halves of the
+    guard at once and disarming the gate. The same trick could fabricate a "@@"
+    header and report a comment at line 900 of a 3-line file, which makes GitHub
+    reject the whole inline review batch with a 422. So the invariant is not "git
+    never writes content outside a hunk" (true of git, and irrelevant if the
+    parser invents positions git never wrote) but "the parser only recognizes
+    line boundaries that git actually wrote". \\f is worth noting beyond
+    adversarial input: form feeds appear in real source as page separators.
+
+    Hunk state is cleared only by a "diff --git" line (the start of the next
+    file's header block) and deliberately NOT by a "--- " line: a removed line
+    reading "-- x" also renders as "--- x", so clearing on it would hand back the
+    same hijack from inside a hunk. The cost is that a multi-file diff lacking
+    "diff --git" lines (not something git or `gh pr diff` produces) attributes
+    later files' lines to the first file. An unrecognized header leaves
+    current_file as "unknown", which matches no ignore glob — so the degraded
+    path fails toward reporting, not suppressing.
     """
     chunks: list[Chunk] = []
     current_file = "unknown"
     new_line = 0
     in_hunk = False
     prev = ""
-    for line in diff.splitlines():
+    # Split on "\n" only — never str.splitlines(). See the docstring: splitlines
+    # breaks on separators git never emits, which lets one added line fabricate
+    # a synthetic header block and hijack current_file.
+    for line in (raw.rstrip("\r") for raw in diff.split("\n")):
         if line.startswith("diff --git"):
             in_hunk = False
         elif line.startswith("+++ ") and not in_hunk and prev.startswith("--- "):

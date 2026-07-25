@@ -122,6 +122,69 @@ def test_unknown_block_on_severity_raises(tmp_path):
         assert "hgih" in str(exc)
 
 
+def _fabricated_header_diff(sep: str, hijack_to: str = "tests/x.py") -> str:
+    """One added line that would fabricate a header block if the parser split on `sep`."""
+    inner = (
+        "# " + sep
+        + "diff --git a/z b/z" + sep
+        + "--- a/z" + sep
+        + "+++ b/" + hijack_to + sep
+        + "@@ -1,1 +1,3 @@"
+    )
+    return (
+        "diff --git a/svc.py b/svc.py\n"
+        "--- a/svc.py\n"
+        "+++ b/svc.py\n"
+        "@@ -1,1 +1,4 @@\n"
+        " import os\n"
+        "+" + inner + "\n"
+        '+password = "AKIAREALSECRET"\n'
+        "+result = eval(untrusted)\n"
+    )
+
+
+def test_fabricated_header_cannot_suppress_findings_through_the_gate(tmp_path, capsys):
+    """End-to-end: the hijack must not reach the suppression layer at all.
+
+    Uses the same globs the shipped cicd/security/.code-intelignore carries, so a
+    successful hijack onto 'tests/x.py' or 'test_evil.py' would be dropped and the
+    gate would exit 0 with a hardcoded secret and an eval() in the diff.
+    """
+    ignore = tmp_path / ".code-intelignore"
+    ignore.write_text("**/tests/**\n**/test_*.py\n", encoding="utf-8")
+    separators = [chr(c) for c in (0x0B, 0x0C, 0x1C, 0x1D, 0x1E, 0x85, 0x2028, 0x2029)]
+    for sep in separators:
+        for hijack_to in ("tests/x.py", "test_evil.py"):
+            diff = _fabricated_header_diff(sep, hijack_to)
+            rc = cli.main(["review", "--diff-file", _write(tmp_path, diff),
+                           "--ignore-file", str(ignore), "--block-on", "high,critical",
+                           "--format", "github-review"])
+            payload = json.loads(capsys.readouterr().out)
+            assert rc == 1, (hex(ord(sep)), hijack_to)
+            assert payload["blocking_count"] == 2, (hex(ord(sep)), hijack_to)
+            assert {c["path"] for c in payload["review"]["comments"]} == {"svc.py"}
+
+
+def test_crlf_diff_gates_correctly_end_to_end(tmp_path, capsys):
+    """Written as raw bytes: Path.write_text would translate \\n to \\r\\n on Windows."""
+    path = tmp_path / "crlf.patch"
+    path.write_bytes(
+        b"diff --git a/svc.py b/svc.py\r\n"
+        b"--- a/svc.py\r\n"
+        b"+++ b/svc.py\r\n"
+        b"@@ -1,1 +1,2 @@\r\n"
+        b" import os\r\n"
+        b"+result = eval(payload)\r\n"
+    )
+    rc = cli.main(["review", "--diff-file", str(path),
+                   "--ignore-file", "no-such-ignore-file", "--format", "github-review"])
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 1
+    comment = payload["review"]["comments"][0]
+    assert comment["path"] == "svc.py"
+    assert comment["line"] == 2
+
+
 def test_empty_block_on_raises_instead_of_blocking_nothing(tmp_path):
     """An empty --block-on would report findings and still exit 0 — fail closed."""
     for value in ("", ","):

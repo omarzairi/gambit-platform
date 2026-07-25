@@ -156,6 +156,132 @@ def test_malicious_plus_plus_diff_still_yields_findings():
     assert all(f.file != "tests/x" for f in findings)
 
 
+# Separators str.splitlines() treats as line boundaries but git never emits as
+# one. Built from explicit codepoints via chr() rather than written inline: a raw
+# control character in source is invisible, and an editor or formatter that
+# "cleaned" it would make these regression tests silently vacuous. FORM FEED is
+# the non-adversarial member — form feeds appear in real source as page breaks.
+_VT = chr(0x0B)          # LINE TABULATION
+_FF = chr(0x0C)          # FORM FEED
+_FS = chr(0x1C)          # FILE SEPARATOR
+_GS = chr(0x1D)          # GROUP SEPARATOR
+_RS = chr(0x1E)          # RECORD SEPARATOR
+_NEL = chr(0x85)         # NEXT LINE
+_LS = chr(0x2028)        # LINE SEPARATOR
+_PS = chr(0x2029)        # PARAGRAPH SEPARATOR
+
+_SPLITLINES_ONLY_SEPARATORS = (_VT, _FF, _FS, _GS, _RS, _NEL, _LS, _PS)
+
+
+def _fabricated_header_diff(sep: str, hijack_to: str = "tests/x.py") -> str:
+    """A diff whose SINGLE added line tries to fabricate a synthetic header block.
+
+    If the parser split on `sep`, this one line would be torn into pseudo-lines:
+    a fake 'diff --git' clears hunk state, a fake '--- a/z' supplies the paired
+    header, and '+++ b/<ignored path>' then hijacks current_file onto a path the
+    ignore globs suppress — satisfying both halves of the header guard at once.
+    """
+    inner = (
+        "# " + sep
+        + "diff --git a/z b/z" + sep
+        + "--- a/z" + sep
+        + "+++ b/" + hijack_to + sep
+        + "@@ -1,1 +1,3 @@"
+    )
+    return (
+        "diff --git a/svc.py b/svc.py\n"
+        "--- a/svc.py\n"
+        "+++ b/svc.py\n"
+        "@@ -1,1 +1,4 @@\n"
+        " import os\n"
+        "+" + inner + "\n"
+        '+password = "AKIAREALSECRET"\n'
+        "+result = eval(untrusted)\n"
+    )
+
+
+def test_line_separator_cannot_fabricate_a_file_header():
+    """U+2028 LINE SEPARATOR must not be treated as a diff line boundary."""
+    diff = _fabricated_header_diff(_LS)
+    chunks = chunks_from_diff(diff)
+    assert [c.path for c in chunks] == ["svc.py", "svc.py", "svc.py"]
+    assert [c.start_line for c in chunks] == [2, 3, 4]
+    findings = analyze_diff(diff)
+    assert len(findings) == 2
+    assert {f.file for f in findings} == {"svc.py"}
+    assert all(f.severity == Severity.HIGH for f in findings)
+
+
+def test_form_feed_cannot_fabricate_a_file_header():
+    """A form feed is the case that shows up in real source, not just in attacks."""
+    diff = _fabricated_header_diff(_FF)
+    chunks = chunks_from_diff(diff)
+    assert [c.path for c in chunks] == ["svc.py", "svc.py", "svc.py"]
+    assert [c.start_line for c in chunks] == [2, 3, 4]
+    findings = analyze_diff(diff)
+    assert len(findings) == 2
+    assert {f.file for f in findings} == {"svc.py"}
+    assert all(f.severity == Severity.HIGH for f in findings)
+
+
+def test_no_splitlines_separator_is_a_diff_line_boundary():
+    """Every separator splitlines() honors, against both suppression globs."""
+    for sep in _SPLITLINES_ONLY_SEPARATORS:
+        for hijack_to in ("tests/x.py", "test_evil.py"):
+            findings = analyze_diff(_fabricated_header_diff(sep, hijack_to))
+            assert len(findings) == 2, (hex(ord(sep)), hijack_to)
+            assert {f.file for f in findings} == {"svc.py"}, (hex(ord(sep)), hijack_to)
+
+
+def test_fabricated_hunk_header_cannot_invent_a_line_number():
+    """A crafted '@@ -900' would comment past EOF and 422 the whole batch."""
+    diff = (
+        "diff --git a/svc.py b/svc.py\n"
+        "--- a/svc.py\n"
+        "+++ b/svc.py\n"
+        "@@ -1,1 +1,3 @@\n"
+        " import os\n"
+        "+# " + _LS + "@@ -900,1 +900,1 @@\n"
+        "+result = eval(untrusted)\n"
+    )
+    findings = analyze_diff(diff)
+    assert len(findings) == 1
+    assert findings[0].file == "svc.py"
+    assert findings[0].line == 3
+
+
+def test_crlf_diff_parses_headers_and_content():
+    """A trailing '\\r' is stripped, or neither the header nor prefix checks match."""
+    diff = (
+        "diff --git a/svc.py b/svc.py\r\n"
+        "--- a/svc.py\r\n"
+        "+++ b/svc.py\r\n"
+        "@@ -1,1 +1,2 @@\r\n"
+        " import os\r\n"
+        "+result = eval(payload)\r\n"
+    )
+    findings = analyze_diff(diff)
+    assert len(findings) == 1
+    assert findings[0].file == "svc.py"
+    assert findings[0].line == 2
+
+
+def test_file_legitimately_named_plus_plus_is_attributed_correctly():
+    """'++weird.py' is a valid filename; its real header must still parse."""
+    diff = (
+        "diff --git a/++weird.py b/++weird.py\n"
+        "--- a/++weird.py\n"
+        "+++ b/++weird.py\n"
+        "@@ -1,1 +1,2 @@\n"
+        " import os\n"
+        "+result = eval(payload)\n"
+    )
+    findings = analyze_diff(diff)
+    assert len(findings) == 1
+    assert findings[0].file == "++weird.py"
+    assert findings[0].line == 2
+
+
 def test_multi_file_diff_parses_every_real_header():
     diff = (
         "diff --git a/one.py b/one.py\n"
