@@ -169,8 +169,15 @@ _RS = chr(0x1E)          # RECORD SEPARATOR
 _NEL = chr(0x85)         # NEXT LINE
 _LS = chr(0x2028)        # LINE SEPARATOR
 _PS = chr(0x2029)        # PARAGRAPH SEPARATOR
+_CR = chr(0x0D)          # CARRIAGE RETURN
 
 _SPLITLINES_ONLY_SEPARATORS = (_VT, _FF, _FS, _GS, _RS, _NEL, _LS, _PS)
+
+# CR belongs in the matrix even though git DOES emit it (as content, inside a
+# line, never as a terminator). splitlines() and universal-newline file reads
+# both promote it to a boundary, so it is the ninth member of the same class and
+# was missing from every earlier separator matrix.
+_ALL_LINE_SEPARATORS = _SPLITLINES_ONLY_SEPARATORS + (_CR,)
 
 
 def _fabricated_header_diff(sep: str, hijack_to: str = "tests/x.py") -> str:
@@ -225,12 +232,69 @@ def test_form_feed_cannot_fabricate_a_file_header():
 
 
 def test_no_splitlines_separator_is_a_diff_line_boundary():
-    """Every separator splitlines() honors, against both suppression globs."""
-    for sep in _SPLITLINES_ONLY_SEPARATORS:
+    """Every separator in the class, against both suppression globs."""
+    for sep in _ALL_LINE_SEPARATORS:
         for hijack_to in ("tests/x.py", "test_evil.py"):
             findings = analyze_diff(_fabricated_header_diff(sep, hijack_to))
             assert len(findings) == 2, (hex(ord(sep)), hijack_to)
             assert {f.file for f in findings} == {"svc.py"}, (hex(ord(sep)), hijack_to)
+            assert sorted(f.line for f in findings) == [3, 4], (hex(ord(sep)), hijack_to)
+
+
+def _finding_bearing_diff(sep: str) -> str:
+    """Put the separator ON the line that carries the finding.
+
+    Earlier separator tests all placed it on a comment line that yields no
+    finding, so the findings came from following clean lines and nothing drifted
+    — which is why the suite stayed green through two live bypasses. Here the
+    eval() sits AFTER the separator on the same added line, so any splitter that
+    honors `sep` reports the finding at line 3 instead of line 2.
+    """
+    return (
+        "diff --git a/svc.py b/svc.py\n"
+        "--- a/svc.py\n"
+        "+++ b/svc.py\n"
+        "@@ -1,1 +1,3 @@\n"
+        " import os\n"
+        "+X = 1" + sep + "result = eval(payload)\n"
+        "+y = 2  # code-intel: ignore\n"
+    )
+
+
+def test_separator_on_the_finding_line_does_not_shift_the_line_number():
+    """The value that actually drifts is finding.line — assert it directly."""
+    for sep in _ALL_LINE_SEPARATORS:
+        findings = analyze_diff(_finding_bearing_diff(sep))
+        assert len(findings) == 1, hex(ord(sep))
+        assert findings[0].category == Category.SECURITY, hex(ord(sep))
+        assert findings[0].file == "svc.py", hex(ord(sep))
+        # 2 is the added line that carries the eval; 3 is the pragma line that
+        # would silently suppress it if the line number drifted.
+        assert findings[0].line == 2, (hex(ord(sep)), findings[0].line)
+
+
+def test_separator_cannot_push_a_finding_past_end_of_hunk():
+    """Drift past EOF yields an invalid line, and GitHub 422s the whole batch."""
+    crafted = (_FF.join(["a = 1"] * 7)) + _FF + "result = eval(payload)"
+    diff = (
+        "diff --git a/svc.py b/svc.py\n"
+        "--- a/svc.py\n"
+        "+++ b/svc.py\n"
+        "@@ -1,1 +1,2 @@\n"
+        " import os\n"
+        "+" + crafted + "\n"
+    )
+    findings = analyze_diff(diff)
+    assert len(findings) == 1
+    assert findings[0].line == 2   # not 9
+
+
+def test_analyzer_reports_multi_line_chunks_at_real_offsets():
+    """A genuine multi-line chunk (the ingestion shape) still offsets by \\n."""
+    chunk = Chunk(path="m.py", symbol="f", start_line=10, end_line=12,
+                  code="a = 1\nb = eval(x)\nc = 3")
+    findings = HeuristicAnalyzer().analyze([chunk], "q")
+    assert [f.line for f in findings] == [11]
 
 
 def test_fabricated_hunk_header_cannot_invent_a_line_number():

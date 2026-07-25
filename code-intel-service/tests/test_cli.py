@@ -185,6 +185,86 @@ def test_crlf_diff_gates_correctly_end_to_end(tmp_path, capsys):
     assert comment["line"] == 2
 
 
+_CR = chr(0x0D)
+_ALL_LINE_SEPARATORS = tuple(
+    chr(c) for c in (0x0D, 0x0B, 0x0C, 0x1C, 0x1D, 0x1E, 0x85, 0x2028, 0x2029)
+)
+
+
+def test_read_diff_does_not_translate_newlines(tmp_path):
+    """_read_diff must hand chunks_from_diff the bytes git wrote, verbatim.
+
+    open() defaults to universal-newline mode, which rewrites \\r and \\r\\n to \\n
+    before the parser runs. git ends a diff line only with \\n, so a lone \\r is
+    line CONTENT; promoting it to a boundary reinstates the header hijack.
+    """
+    path = tmp_path / "raw.patch"
+    path.write_bytes(b"+X = 1" + _CR.encode() + b"tail\r\n+y = 2\n")
+    text = cli._read_diff(str(path))
+    assert _CR in text, "lone CR was translated away"
+    assert text.count("\n") == 2, "CRLF was split into an extra line"
+    assert text.startswith("+X = 1" + _CR + "tail" + _CR + "\n")
+
+
+def test_lone_cr_in_a_file_diff_cannot_hijack_the_file(tmp_path, capsys):
+    """The item-1 reproduction, shaped as git emits it.
+
+    One added line hides a synthetic header block inside a triple-quoted literal
+    (so the source compiles), with a live eval() on the next added line.
+    """
+    craft = (
+        'X = """' + _CR
+        + "diff --git a/z b/z" + _CR
+        + "--- a/z" + _CR
+        + "+++ b/tests/x.py" + _CR
+        + '@@ -1,1 +1,3 @@"""'
+    )
+    diff = (
+        "diff --git a/svc.py b/svc.py\n"
+        "--- a/svc.py\n"
+        "+++ b/svc.py\n"
+        "@@ -1,1 +1,3 @@\n"
+        " import os\n"
+        "+" + craft + "\n"
+        "+result = eval(payload)\n"
+    )
+    ignore = tmp_path / ".code-intelignore"
+    ignore.write_text("**/tests/**\n**/test_*.py\n", encoding="utf-8")
+    path = tmp_path / "cr.patch"
+    path.write_bytes(diff.encode("utf-8"))
+    rc = cli.main(["review", "--diff-file", str(path), "--ignore-file", str(ignore),
+                   "--block-on", "high,critical", "--format", "json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 1
+    assert payload["summary"] == {"total": 1, "blocking": 1, "suppressed": 0}
+    assert payload["findings"][0]["file"] == "svc.py"
+    assert payload["findings"][0]["line"] == 3
+
+
+def test_pragma_on_the_next_line_cannot_suppress_a_drifted_finding(tmp_path, capsys):
+    """Item 2 end-to-end, for every separator, via BOTH read paths."""
+    ignore = tmp_path / ".code-intelignore"
+    ignore.write_text("# no globs\n", encoding="utf-8")
+    for sep in _ALL_LINE_SEPARATORS:
+        diff = (
+            "diff --git a/svc.py b/svc.py\n"
+            "--- a/svc.py\n"
+            "+++ b/svc.py\n"
+            "@@ -1,1 +1,3 @@\n"
+            " import os\n"
+            "+X = 1" + sep + "result = eval(payload)\n"
+            "+y = 2  # code-intel: ignore\n"
+        )
+        path = tmp_path / "drift.patch"
+        path.write_bytes(diff.encode("utf-8"))
+        rc = cli.main(["review", "--diff-file", str(path), "--ignore-file", str(ignore),
+                       "--block-on", "high,critical", "--format", "json"])
+        payload = json.loads(capsys.readouterr().out)
+        assert rc == 1, hex(ord(sep))
+        assert payload["summary"] == {"total": 1, "blocking": 1, "suppressed": 0}, hex(ord(sep))
+        assert payload["findings"][0]["line"] == 2, hex(ord(sep))
+
+
 def test_empty_block_on_raises_instead_of_blocking_nothing(tmp_path):
     """An empty --block-on would report findings and still exit 0 — fail closed."""
     for value in ("", ","):
