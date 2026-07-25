@@ -2,9 +2,9 @@
 #   docker build -f mcp-servers/code-intel-server/Dockerfile -t gambit-code-intel-server .
 # This server imports `code_intel` from code-intel-service/, which must be inside
 # the build context to be COPYable — hence the wider context than the sibling servers.
-# Because the context is the repo root, the exclusions live in the adjacent
-# Dockerfile.dockerignore (BuildKit pairs that name with this Dockerfile); a plain
-# .dockerignore in this directory would be ignored. See that file for why.
+# Because the context is the repo root, the exclusions live in the repo-root
+# .dockerignore — the only location both BuildKit and the legacy builder honor.
+# A .dockerignore in this directory is outside the context and would be ignored.
 FROM python:3.12-slim
 
 WORKDIR /app

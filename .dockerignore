@@ -1,0 +1,50 @@
+# Build-context exclusions for the repo-root build context.
+#
+# Only one image builds from the repo root — code-intel-server, because it also
+# needs code-intel-service/ inside the context:
+#   docker build -f mcp-servers/code-intel-server/Dockerfile -t gambit-code-intel-server .
+# agent-core, infra-server and cicd-server each build from their own directory,
+# which is outside this file's context, so those images are unaffected.
+#
+# This lives at the CONTEXT ROOT deliberately. A file named
+# <dockerfile-path>.dockerignore is a BuildKit-only lookup: with DOCKER_BUILDKIT=0
+# the legacy builder reads only <context>/.dockerignore and the exclusions go
+# inert. A context-root file is honored by both builders. Note the two are never
+# merged — when a Dockerfile-specific file exists, BuildKit uses only that one —
+# so this is the single source of truth and no sibling ignore file should be added.
+#
+# Why test directories are excluded: their fixtures deliberately contain
+# credential-shaped strings and eval/exec calls as scanner bait. They are not
+# needed at runtime, and security.yml Trivy-scans this image with secret scanning
+# enabled, so shipping them turns test fixtures into image findings.
+#
+# Do NOT add a pattern that excludes what the build copies:
+#   code-intel-service/pyproject.toml    code-intel-service/code_intel/**
+#   mcp-servers/code-intel-server/*.py
+#   mcp-servers/code-intel-server/requirements.txt
+
+# Test suites and their fixtures.
+**/tests/
+
+# Python build and cache noise.
+**/__pycache__/
+**/.pytest_cache/
+**/*.pyc
+
+# Version control, vendored trees, virtualenvs.
+.git/
+**/node_modules/
+**/.venv/
+
+# Build recipes and ignore files — nothing to gain by shipping them, and an
+# ignore file that does not exclude itself lands its own comments in the image.
+**/Dockerfile*
+.dockerignore
+
+# Planning artifacts and documentation.
+.superpowers/
+docs/
+
+# Logs (covers the servers' audit.log) and local secrets.
+**/*.log
+.env
