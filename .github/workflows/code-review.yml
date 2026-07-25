@@ -55,6 +55,17 @@ jobs:
             --format github-review $advisory > payload.json || rc=$?
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
           echo "blocking=$(jq -r '.blocking_count' payload.json)" >> "$GITHUB_OUTPUT"
+          # Mirror the summary into the job summary page. Fork PRs are analyzed
+          # and gated but never commented on (see CAN_COMMENT), so without this a
+          # blocked fork contributor — or anyone hitting a comment-posting
+          # failure — sees only "::error::N blocking finding(s)" with no idea
+          # what or where. Writing $GITHUB_STEP_SUMMARY needs no write token.
+          # Guarded so a missing or malformed payload cannot abort this step.
+          if [ -s payload.json ] && summary=$(jq -er '.summary' payload.json 2>/dev/null); then
+            printf '%s\n' "$summary" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Code-intel produced no readable summary payload." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       # Comments post BEFORE the gate fails — a red check with no comment tells
       # the developer nothing. Hence no `if: success()` on these two steps.
