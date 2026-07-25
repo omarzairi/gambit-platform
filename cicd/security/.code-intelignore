@@ -1,0 +1,17 @@
+# Paths whose findings never block and are not reported.
+#
+# Format: one fnmatch glob per line; '#' starts a comment. These are NOT
+# gitignore semantics — see code_intel/suppress.py:is_excluded for the exact
+# matching rule. For a one-off, put `code-intel: ignore` in a comment on the
+# offending line instead of excluding a whole path here.
+
+# Test suites legitimately contain eval/exec and TODO markers as fixtures.
+**/tests/**
+**/test_*.py
+**/conftest.py
+
+# Vendored or generated trees.
+**/node_modules/**
+**/.venv/**
+**/dist/**
+**/build/**

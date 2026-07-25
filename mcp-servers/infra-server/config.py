@@ -11,8 +11,19 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-# repo root = mcp-servers/infra-server/config.py -> parents[2]
-REPO_ROOT = Path(__file__).resolve().parents[2]
+
+def _repo_root_for(path):
+    """Repo root for a server module at <root>/mcp-servers/<name>/config.py.
+
+    Containers copy the server to /app, whose only parents are /app and / — so
+    parents[2] would raise IndexError and the image would crash on import. Fall
+    back to the module's own directory, which is the right base inside a container.
+    """
+    parents = path.parents
+    return parents[2] if len(parents) > 2 else path.parent
+
+
+REPO_ROOT = _repo_root_for(Path(__file__).resolve())
 
 # Load .env from the repo root for local dev. In Docker the vars are already in
 # the environment (via env_file), so this is a harmless no-op.

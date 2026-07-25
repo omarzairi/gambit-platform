@@ -1,4 +1,12 @@
-from .analysis import analyze_diff, analyze_repo
+from .analysis import analyze_diff, analyze_repo, chunks_from_diff
 from .models import Category, Chunk, Finding, Severity
 
-__all__ = ["Category", "Chunk", "Finding", "Severity", "analyze_diff", "analyze_repo"]
+__all__ = [
+    "Category",
+    "Chunk",
+    "Finding",
+    "Severity",
+    "analyze_diff",
+    "analyze_repo",
+    "chunks_from_diff",
+]

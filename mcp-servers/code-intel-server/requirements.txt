@@ -1,6 +1,10 @@
 mcp>=1.9.0
 python-dotenv>=1.0.1
--e ../../code-intel-service
+
+# The code_intel engine is NOT listed here on purpose: `-e ../../code-intel-service`
+# is outside the Docker build context, so it cannot be installed from this file.
+# The image installs it from /engine (see Dockerfile); CI installs it explicitly;
+# tests import it via conftest.py's sys.path entry.
 
 # --- dev/test only ---
 pytest>=8.0.0

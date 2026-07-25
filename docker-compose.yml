@@ -26,6 +26,21 @@ services:
     volumes:
       - cicd-audit:/data        # own audit log, kept separate from infra-server's
 
+  code-intel-server:
+    build:
+      # Repo-root context: this server's image needs code-intel-service/ too.
+      context: .
+      dockerfile: mcp-servers/code-intel-server/Dockerfile
+    ports:
+      - "8002:8002"
+    env_file:
+      - .env
+    environment:
+      TARGET_REPO_DIR: /workspace
+    volumes:
+      - .:/workspace:ro           # the repo under review, read-only
+      - code-intel-audit:/data    # own audit log
+
   agent-core:
     build: ./agent-core
     ports:
@@ -44,3 +59,4 @@ services:
 volumes:
   infra-audit:
   cicd-audit:
+  code-intel-audit:

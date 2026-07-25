@@ -58,7 +58,7 @@ jobs:
       - name: Code-Intel MCP Server — install & test
         working-directory: mcp-servers/code-intel-server
         run: |
-          pip install -r requirements.txt pytest-cov==7.1.0
+          pip install -e ../../code-intel-service -r requirements.txt pytest-cov==7.1.0
           pytest -q --cov=. --cov-report=term-missing
 
   terraform-validate:
@@ -101,3 +101,7 @@ jobs:
 
       - name: Build CI/CD MCP Server image
         run: docker build -t gambit-cicd-server ./mcp-servers/cicd-server
+
+      - name: Build Code-Intel MCP Server image
+        # Repo-root context: the image needs code-intel-service/ as well.
+        run: docker build -f mcp-servers/code-intel-server/Dockerfile -t gambit-code-intel-server .

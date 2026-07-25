@@ -29,7 +29,17 @@ class HeuristicAnalyzer:
     def analyze(self, chunks: list[Chunk], query: str) -> list[Finding]:
         findings: list[Finding] = []
         for chunk in chunks:
-            for offset, raw in enumerate(chunk.code.splitlines()):
+            # split("\n"), never str.splitlines(). `offset` is added to
+            # start_line, so any separator splitlines() honors but the chunk's
+            # producer does not would silently shift the reported line: a HIGH
+            # finding could land on the NEXT added line's number, where an
+            # unrelated `code-intel: ignore` pragma would suppress it, or past
+            # EOF, where one invalid line makes GitHub 422 the whole inline
+            # review batch. Both chunk producers join on "\n" exactly —
+            # ingestion._chunk_python / _chunk_by_window build code with
+            # "\n".join(...), and chunks_from_diff emits one single-line chunk
+            # per added line — so "\n" is the only boundary that can be present.
+            for offset, raw in enumerate(chunk.code.split("\n")):
                 findings.extend(self._scan(chunk.path, chunk.start_line + offset, raw.strip()))
         return findings
 
@@ -144,28 +154,89 @@ def analyze_repo(path: str, query: str = "general code review", top_k: int = 20)
 
 
 def analyze_diff(diff: str, query: str = "review changed code") -> list[Finding]:
-    chunks = _chunks_from_diff(diff)
+    chunks = chunks_from_diff(diff)
     if not chunks:
         return []
     return get_analyzer().analyze(chunks, query)
 
 
-def _chunks_from_diff(diff: str) -> list[Chunk]:
+def chunks_from_diff(diff: str) -> list[Chunk]:
+    """Split a unified diff into one single-line Chunk per added line.
+
+    INVARIANT relied on by cli._line_lookup: exactly one Chunk is emitted per
+    added line, and it spans that one line only, so Chunk.start_line always
+    equals the line reported on the resulting Finding. _line_lookup keys
+    (file, line) -> source text off that identity to run the inline
+    `code-intel: ignore` pragma check. If chunks ever became multi-line, the
+    keys would stop matching and pragma suppression would silently stop working.
+
+    Header parsing is deliberately context-aware. An *added* line whose content
+    begins with "++ " is emitted by git as "+" + "++ " = "+++ ", which is
+    indistinguishable from a file header by prefix alone. Treating it as a header
+    would hijack current_file for the rest of the hunk, and a hijacked value that
+    matched an ignore glob would silently reclassify every later finding as
+    suppressed — disarming the gate. So "+++ " is a header only when BOTH hold:
+
+      1. we are not inside a hunk (a "+" inside a hunk is always content), and
+      2. the previous line was the paired "--- " header.
+
+    Real headers always satisfy both. What makes that guard hold is the split
+    below: the diff is broken on "\\n" ONLY, matching the one byte git actually
+    uses to terminate a diff line, with a trailing "\\r" stripped for CRLF
+    diffs. str.splitlines() must NOT be used here. It also breaks on eight
+    separators git never emits as line boundaries — \\v \\f \\x1c \\x1d \\x1e
+    \\x85 U+2028 U+2029 — so a SINGLE added line containing one of them would be
+    torn into several pseudo-lines, letting that one line fabricate a whole
+    synthetic header block: a fake "diff --git" to clear in_hunk, a fake "--- a/z"
+    to set the paired-header state, then "+++ b/tests/x.py" to hijack
+    current_file onto an ignore-globbed path — satisfying both halves of the
+    guard at once and disarming the gate. The same trick could fabricate a "@@"
+    header and report a comment at line 900 of a 3-line file, which makes GitHub
+    reject the whole inline review batch with a 422. So the invariant is not "git
+    never writes content outside a hunk" (true of git, and irrelevant if the
+    parser invents positions git never wrote) but "the parser only recognizes
+    line boundaries that git actually wrote". \\f is worth noting beyond
+    adversarial input: form feeds appear in real source as page separators.
+
+    Hunk state is cleared only by a "diff --git" line (the start of the next
+    file's header block) and deliberately NOT by a "--- " line: a removed line
+    reading "-- x" also renders as "--- x", so clearing on it would hand back the
+    same hijack from inside a hunk. The cost is that a multi-file diff lacking
+    "diff --git" lines (not something git or `gh pr diff` produces) attributes
+    later files' lines to the first file. An unrecognized header leaves
+    current_file as "unknown", which matches no ignore glob — so the degraded
+    path fails toward reporting, not suppressing.
+    """
     chunks: list[Chunk] = []
     current_file = "unknown"
     new_line = 0
-    for line in diff.splitlines():
-        if line.startswith("+++ "):
+    in_hunk = False
+    prev = ""
+    # Split on "\n" only — never str.splitlines(). See the docstring: splitlines
+    # breaks on separators git never emits, which lets one added line fabricate
+    # a synthetic header block and hijack current_file.
+    for line in (raw.rstrip("\r") for raw in diff.split("\n")):
+        if line.startswith("diff --git"):
+            in_hunk = False
+        elif line.startswith("+++ ") and not in_hunk and prev.startswith("--- "):
             path = line[4:].strip()
             current_file = path[2:] if path.startswith("b/") else path
         elif line.startswith("@@"):
             match = _HUNK_RE.match(line)
             new_line = int(match.group(1)) if match else 0
+            in_hunk = True
         elif line.startswith("+"):
             chunks.append(Chunk(current_file, "diff", new_line, new_line, line[1:]))
             new_line += 1
         elif line.startswith("-"):
-            continue
+            pass  # removed lines do not exist in the new file
+        elif line.startswith("\\"):
+            # "\ No newline at end of file" is a marker, not file content.
+            # Counting it would report every later added line in the hunk one
+            # line too high, and one wrong line makes GitHub reject the entire
+            # inline review batch with a 422 — dropping all inline comments.
+            pass
         else:
             new_line += 1
+        prev = line
     return chunks

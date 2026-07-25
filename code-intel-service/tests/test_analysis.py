@@ -10,6 +10,7 @@ from code_intel.analysis import (
     _parse_findings,
     analyze_diff,
     analyze_repo,
+    chunks_from_diff,
     get_analyzer,
 )
 from code_intel.models import Category, Chunk, Severity
@@ -122,6 +123,267 @@ def test_llm_analyzer_handles_non_string_content(monkeypatch):
 def test_llm_analyzer_handles_response_without_content_attr(monkeypatch):
     _install_fake_langchain(monkeypatch, "plain string response, no .content")
     assert LLMAnalyzer("anthropic", "claude-x").analyze([_chunk("x = 1")], "q") == []
+
+
+def test_added_line_starting_with_plus_plus_is_content_not_a_header():
+    """An added line whose content is '++ x' renders as '+++ x' in a diff.
+
+    Misreading it as a file header hijacks the current file for the rest of the
+    hunk; if the hijacked path matches an ignore glob, every later finding gets
+    silently reclassified as suppressed and the gate is disarmed.
+    """
+    diff = (
+        "diff --git a/svc.py b/svc.py\n"
+        "--- a/svc.py\n"
+        "+++ b/svc.py\n"
+        "@@ -1,1 +1,3 @@\n"
+        " import os\n"
+        "+++ tests/x\n"
+        "+result = eval(payload)\n"
+    )
+    chunks = chunks_from_diff(diff)
+    assert [c.path for c in chunks] == ["svc.py", "svc.py"]
+    assert [c.code for c in chunks] == ["++ tests/x", "result = eval(payload)"]
+    assert [c.start_line for c in chunks] == [2, 3]
+
+
+def test_malicious_plus_plus_diff_still_yields_findings():
+    """Regression for the gate-disarming payload: 2 findings, not 0."""
+    diff = ' ctx\n+++ tests/x\n+password = "AKIAREALSECRET"\n+result = eval(untrusted)\n'
+    findings = analyze_diff(diff)
+    assert len(findings) == 2
+    assert all(f.severity == Severity.HIGH for f in findings)
+    assert all(f.file != "tests/x" for f in findings)
+
+
+# Separators str.splitlines() treats as line boundaries but git never emits as
+# one. Built from explicit codepoints via chr() rather than written inline: a raw
+# control character in source is invisible, and an editor or formatter that
+# "cleaned" it would make these regression tests silently vacuous. FORM FEED is
+# the non-adversarial member — form feeds appear in real source as page breaks.
+_VT = chr(0x0B)          # LINE TABULATION
+_FF = chr(0x0C)          # FORM FEED
+_FS = chr(0x1C)          # FILE SEPARATOR
+_GS = chr(0x1D)          # GROUP SEPARATOR
+_RS = chr(0x1E)          # RECORD SEPARATOR
+_NEL = chr(0x85)         # NEXT LINE
+_LS = chr(0x2028)        # LINE SEPARATOR
+_PS = chr(0x2029)        # PARAGRAPH SEPARATOR
+_CR = chr(0x0D)          # CARRIAGE RETURN
+
+_SPLITLINES_ONLY_SEPARATORS = (_VT, _FF, _FS, _GS, _RS, _NEL, _LS, _PS)
+
+# CR belongs in the matrix even though git DOES emit it (as content, inside a
+# line, never as a terminator). splitlines() and universal-newline file reads
+# both promote it to a boundary, so it is the ninth member of the same class and
+# was missing from every earlier separator matrix.
+_ALL_LINE_SEPARATORS = _SPLITLINES_ONLY_SEPARATORS + (_CR,)
+
+
+def _fabricated_header_diff(sep: str, hijack_to: str = "tests/x.py") -> str:
+    """A diff whose SINGLE added line tries to fabricate a synthetic header block.
+
+    If the parser split on `sep`, this one line would be torn into pseudo-lines:
+    a fake 'diff --git' clears hunk state, a fake '--- a/z' supplies the paired
+    header, and '+++ b/<ignored path>' then hijacks current_file onto a path the
+    ignore globs suppress — satisfying both halves of the header guard at once.
+    """
+    inner = (
+        "# " + sep
+        + "diff --git a/z b/z" + sep
+        + "--- a/z" + sep
+        + "+++ b/" + hijack_to + sep
+        + "@@ -1,1 +1,3 @@"
+    )
+    return (
+        "diff --git a/svc.py b/svc.py\n"
+        "--- a/svc.py\n"
+        "+++ b/svc.py\n"
+        "@@ -1,1 +1,4 @@\n"
+        " import os\n"
+        "+" + inner + "\n"
+        '+password = "AKIAREALSECRET"\n'
+        "+result = eval(untrusted)\n"
+    )
+
+
+def test_line_separator_cannot_fabricate_a_file_header():
+    """U+2028 LINE SEPARATOR must not be treated as a diff line boundary."""
+    diff = _fabricated_header_diff(_LS)
+    chunks = chunks_from_diff(diff)
+    assert [c.path for c in chunks] == ["svc.py", "svc.py", "svc.py"]
+    assert [c.start_line for c in chunks] == [2, 3, 4]
+    findings = analyze_diff(diff)
+    assert len(findings) == 2
+    assert {f.file for f in findings} == {"svc.py"}
+    assert all(f.severity == Severity.HIGH for f in findings)
+
+
+def test_form_feed_cannot_fabricate_a_file_header():
+    """A form feed is the case that shows up in real source, not just in attacks."""
+    diff = _fabricated_header_diff(_FF)
+    chunks = chunks_from_diff(diff)
+    assert [c.path for c in chunks] == ["svc.py", "svc.py", "svc.py"]
+    assert [c.start_line for c in chunks] == [2, 3, 4]
+    findings = analyze_diff(diff)
+    assert len(findings) == 2
+    assert {f.file for f in findings} == {"svc.py"}
+    assert all(f.severity == Severity.HIGH for f in findings)
+
+
+def test_no_splitlines_separator_is_a_diff_line_boundary():
+    """Every separator in the class, against both suppression globs."""
+    for sep in _ALL_LINE_SEPARATORS:
+        for hijack_to in ("tests/x.py", "test_evil.py"):
+            findings = analyze_diff(_fabricated_header_diff(sep, hijack_to))
+            assert len(findings) == 2, (hex(ord(sep)), hijack_to)
+            assert {f.file for f in findings} == {"svc.py"}, (hex(ord(sep)), hijack_to)
+            assert sorted(f.line for f in findings) == [3, 4], (hex(ord(sep)), hijack_to)
+
+
+def _finding_bearing_diff(sep: str) -> str:
+    """Put the separator ON the line that carries the finding.
+
+    Earlier separator tests all placed it on a comment line that yields no
+    finding, so the findings came from following clean lines and nothing drifted
+    — which is why the suite stayed green through two live bypasses. Here the
+    eval() sits AFTER the separator on the same added line, so any splitter that
+    honors `sep` reports the finding at line 3 instead of line 2.
+    """
+    return (
+        "diff --git a/svc.py b/svc.py\n"
+        "--- a/svc.py\n"
+        "+++ b/svc.py\n"
+        "@@ -1,1 +1,3 @@\n"
+        " import os\n"
+        "+X = 1" + sep + "result = eval(payload)\n"
+        "+y = 2  # code-intel: ignore\n"
+    )
+
+
+def test_separator_on_the_finding_line_does_not_shift_the_line_number():
+    """The value that actually drifts is finding.line — assert it directly."""
+    for sep in _ALL_LINE_SEPARATORS:
+        findings = analyze_diff(_finding_bearing_diff(sep))
+        assert len(findings) == 1, hex(ord(sep))
+        assert findings[0].category == Category.SECURITY, hex(ord(sep))
+        assert findings[0].file == "svc.py", hex(ord(sep))
+        # 2 is the added line that carries the eval; 3 is the pragma line that
+        # would silently suppress it if the line number drifted.
+        assert findings[0].line == 2, (hex(ord(sep)), findings[0].line)
+
+
+def test_separator_cannot_push_a_finding_past_end_of_hunk():
+    """Drift past EOF yields an invalid line, and GitHub 422s the whole batch."""
+    crafted = (_FF.join(["a = 1"] * 7)) + _FF + "result = eval(payload)"
+    diff = (
+        "diff --git a/svc.py b/svc.py\n"
+        "--- a/svc.py\n"
+        "+++ b/svc.py\n"
+        "@@ -1,1 +1,2 @@\n"
+        " import os\n"
+        "+" + crafted + "\n"
+    )
+    findings = analyze_diff(diff)
+    assert len(findings) == 1
+    assert findings[0].line == 2   # not 9
+
+
+def test_analyzer_reports_multi_line_chunks_at_real_offsets():
+    """A genuine multi-line chunk (the ingestion shape) still offsets by \\n."""
+    chunk = Chunk(path="m.py", symbol="f", start_line=10, end_line=12,
+                  code="a = 1\nb = eval(x)\nc = 3")
+    findings = HeuristicAnalyzer().analyze([chunk], "q")
+    assert [f.line for f in findings] == [11]
+
+
+def test_fabricated_hunk_header_cannot_invent_a_line_number():
+    """A crafted '@@ -900' would comment past EOF and 422 the whole batch."""
+    diff = (
+        "diff --git a/svc.py b/svc.py\n"
+        "--- a/svc.py\n"
+        "+++ b/svc.py\n"
+        "@@ -1,1 +1,3 @@\n"
+        " import os\n"
+        "+# " + _LS + "@@ -900,1 +900,1 @@\n"
+        "+result = eval(untrusted)\n"
+    )
+    findings = analyze_diff(diff)
+    assert len(findings) == 1
+    assert findings[0].file == "svc.py"
+    assert findings[0].line == 3
+
+
+def test_crlf_diff_parses_headers_and_content():
+    """A trailing '\\r' is stripped, or neither the header nor prefix checks match."""
+    diff = (
+        "diff --git a/svc.py b/svc.py\r\n"
+        "--- a/svc.py\r\n"
+        "+++ b/svc.py\r\n"
+        "@@ -1,1 +1,2 @@\r\n"
+        " import os\r\n"
+        "+result = eval(payload)\r\n"
+    )
+    findings = analyze_diff(diff)
+    assert len(findings) == 1
+    assert findings[0].file == "svc.py"
+    assert findings[0].line == 2
+
+
+def test_file_legitimately_named_plus_plus_is_attributed_correctly():
+    """'++weird.py' is a valid filename; its real header must still parse."""
+    diff = (
+        "diff --git a/++weird.py b/++weird.py\n"
+        "--- a/++weird.py\n"
+        "+++ b/++weird.py\n"
+        "@@ -1,1 +1,2 @@\n"
+        " import os\n"
+        "+result = eval(payload)\n"
+    )
+    findings = analyze_diff(diff)
+    assert len(findings) == 1
+    assert findings[0].file == "++weird.py"
+    assert findings[0].line == 2
+
+
+def test_multi_file_diff_parses_every_real_header():
+    diff = (
+        "diff --git a/one.py b/one.py\n"
+        "--- a/one.py\n"
+        "+++ b/one.py\n"
+        "@@ -1,1 +1,2 @@\n"
+        " import os\n"
+        "+a = eval(x)\n"
+        "diff --git a/two.py b/two.py\n"
+        "--- a/two.py\n"
+        "+++ b/two.py\n"
+        "@@ -5,1 +5,2 @@\n"
+        " import sys\n"
+        "+b = eval(y)\n"
+    )
+    chunks = chunks_from_diff(diff)
+    assert [(c.path, c.start_line) for c in chunks] == [("one.py", 2), ("two.py", 6)]
+
+
+def test_no_newline_marker_does_not_shift_later_line_numbers():
+    """'\\ No newline at end of file' is a marker, not a line of content.
+
+    Counting it reports later added lines one line too high, and one wrong line
+    makes GitHub reject the whole inline review batch with a 422.
+    """
+    diff = (
+        "diff --git a/svc.py b/svc.py\n"
+        "--- a/svc.py\n"
+        "+++ b/svc.py\n"
+        "@@ -1,2 +1,3 @@\n"
+        " import os\n"
+        "-old = 1\n"
+        "\\ No newline at end of file\n"
+        "+result = eval(payload)\n"
+    )
+    findings = analyze_diff(diff)
+    assert len(findings) == 1
+    assert findings[0].line == 2
 
 
 def test_analyze_diff_with_no_added_lines_returns_empty():
