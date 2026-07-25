@@ -33,5 +33,15 @@ def test_skips_vendored_dirs_and_unknown_extensions(tmp_path):
     assert [c.path for c in chunks] == ["keep.py"]
 
 
+def test_nested_paths_use_posix_separators(tmp_path):
+    """Chunk.path feeds Finding.file in the MCP JSON report, which agents match
+    against git/GitHub paths — so it must be POSIX on every platform, not OS-native."""
+    nested = tmp_path / "pkg" / "deep"
+    nested.mkdir(parents=True)
+    (nested / "m.py").write_text("def foo():\n    return 1\n", encoding="utf-8")
+    chunks = chunk_repo(tmp_path)
+    assert [c.path for c in chunks] == ["pkg/deep/m.py"]
+
+
 def test_empty_repo_returns_empty(tmp_path):
     assert chunk_repo(tmp_path) == []

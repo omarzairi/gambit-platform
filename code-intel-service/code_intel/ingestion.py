@@ -17,7 +17,9 @@ def chunk_repo(root: str | Path) -> list[Chunk]:
     root_path = Path(root)
     chunks: list[Chunk] = []
     for path in _iter_code_files(root_path):
-        rel = str(path.relative_to(root_path))
+        # POSIX-normalized: this becomes Finding.file in the MCP report, and callers
+        # match it against git/GitHub paths, which always use forward slashes.
+        rel = path.relative_to(root_path).as_posix()
         try:
             text = path.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
