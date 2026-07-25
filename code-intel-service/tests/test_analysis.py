@@ -10,6 +10,7 @@ from code_intel.analysis import (
     _parse_findings,
     analyze_diff,
     analyze_repo,
+    chunks_from_diff,
     get_analyzer,
 )
 from code_intel.models import Category, Chunk, Severity
@@ -122,6 +123,56 @@ def test_llm_analyzer_handles_non_string_content(monkeypatch):
 def test_llm_analyzer_handles_response_without_content_attr(monkeypatch):
     _install_fake_langchain(monkeypatch, "plain string response, no .content")
     assert LLMAnalyzer("anthropic", "claude-x").analyze([_chunk("x = 1")], "q") == []
+
+
+def test_added_line_starting_with_plus_plus_is_content_not_a_header():
+    """An added line whose content is '++ x' renders as '+++ x' in a diff.
+
+    Misreading it as a file header hijacks the current file for the rest of the
+    hunk; if the hijacked path matches an ignore glob, every later finding gets
+    silently reclassified as suppressed and the gate is disarmed.
+    """
+    diff = (
+        "diff --git a/svc.py b/svc.py\n"
+        "--- a/svc.py\n"
+        "+++ b/svc.py\n"
+        "@@ -1,1 +1,3 @@\n"
+        " import os\n"
+        "+++ tests/x\n"
+        "+result = eval(payload)\n"
+    )
+    chunks = chunks_from_diff(diff)
+    assert [c.path for c in chunks] == ["svc.py", "svc.py"]
+    assert [c.code for c in chunks] == ["++ tests/x", "result = eval(payload)"]
+    assert [c.start_line for c in chunks] == [2, 3]
+
+
+def test_malicious_plus_plus_diff_still_yields_findings():
+    """Regression for the gate-disarming payload: 2 findings, not 0."""
+    diff = ' ctx\n+++ tests/x\n+password = "AKIAREALSECRET"\n+result = eval(untrusted)\n'
+    findings = analyze_diff(diff)
+    assert len(findings) == 2
+    assert all(f.severity == Severity.HIGH for f in findings)
+    assert all(f.file != "tests/x" for f in findings)
+
+
+def test_multi_file_diff_parses_every_real_header():
+    diff = (
+        "diff --git a/one.py b/one.py\n"
+        "--- a/one.py\n"
+        "+++ b/one.py\n"
+        "@@ -1,1 +1,2 @@\n"
+        " import os\n"
+        "+a = eval(x)\n"
+        "diff --git a/two.py b/two.py\n"
+        "--- a/two.py\n"
+        "+++ b/two.py\n"
+        "@@ -5,1 +5,2 @@\n"
+        " import sys\n"
+        "+b = eval(y)\n"
+    )
+    chunks = chunks_from_diff(diff)
+    assert [(c.path, c.start_line) for c in chunks] == [("one.py", 2), ("two.py", 6)]
 
 
 def test_analyze_diff_with_no_added_lines_returns_empty():

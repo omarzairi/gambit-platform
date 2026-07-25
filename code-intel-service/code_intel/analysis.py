@@ -151,21 +151,56 @@ def analyze_diff(diff: str, query: str = "review changed code") -> list[Finding]
 
 
 def chunks_from_diff(diff: str) -> list[Chunk]:
+    """Split a unified diff into one single-line Chunk per added line.
+
+    INVARIANT relied on by cli._line_lookup: exactly one Chunk is emitted per
+    added line, and it spans that one line only, so Chunk.start_line always
+    equals the line reported on the resulting Finding. _line_lookup keys
+    (file, line) -> source text off that identity to run the inline
+    `code-intel: ignore` pragma check. If chunks ever became multi-line, the
+    keys would stop matching and pragma suppression would silently stop working.
+
+    Header parsing is deliberately context-aware. An *added* line whose content
+    begins with "++ " is emitted by git as "+" + "++ " = "+++ ", which is
+    indistinguishable from a file header by prefix alone. Treating it as a header
+    would hijack current_file for the rest of the hunk, and a hijacked value that
+    matched an ignore glob would silently reclassify every later finding as
+    suppressed — disarming the gate. So "+++ " is a header only when BOTH hold:
+
+      1. we are not inside a hunk (a "+" inside a hunk is always content), and
+      2. the previous line was the paired "--- " header.
+
+    Real headers always satisfy both; git never emits content lines outside a
+    hunk, so a crafted line cannot. Hunk state is cleared only by a "diff --git"
+    line (the start of the next file's header block) and deliberately NOT by a
+    "--- " line: a removed line reading "-- x" also renders as "--- x", so
+    clearing on it would hand back the same hijack from inside a hunk. The cost
+    is that a multi-file diff lacking "diff --git" lines (not something git or
+    `gh pr diff` produces) attributes later files' lines to the first file.
+    An unrecognized header leaves current_file as "unknown", which matches no
+    ignore glob — so the degraded path fails toward reporting, not suppressing.
+    """
     chunks: list[Chunk] = []
     current_file = "unknown"
     new_line = 0
+    in_hunk = False
+    prev = ""
     for line in diff.splitlines():
-        if line.startswith("+++ "):
+        if line.startswith("diff --git"):
+            in_hunk = False
+        elif line.startswith("+++ ") and not in_hunk and prev.startswith("--- "):
             path = line[4:].strip()
             current_file = path[2:] if path.startswith("b/") else path
         elif line.startswith("@@"):
             match = _HUNK_RE.match(line)
             new_line = int(match.group(1)) if match else 0
+            in_hunk = True
         elif line.startswith("+"):
             chunks.append(Chunk(current_file, "diff", new_line, new_line, line[1:]))
             new_line += 1
         elif line.startswith("-"):
-            continue
+            pass  # removed lines do not exist in the new file
         else:
             new_line += 1
+        prev = line
     return chunks
