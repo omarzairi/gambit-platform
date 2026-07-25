@@ -29,7 +29,17 @@ class HeuristicAnalyzer:
     def analyze(self, chunks: list[Chunk], query: str) -> list[Finding]:
         findings: list[Finding] = []
         for chunk in chunks:
-            for offset, raw in enumerate(chunk.code.splitlines()):
+            # split("\n"), never str.splitlines(). `offset` is added to
+            # start_line, so any separator splitlines() honors but the chunk's
+            # producer does not would silently shift the reported line: a HIGH
+            # finding could land on the NEXT added line's number, where an
+            # unrelated `code-intel: ignore` pragma would suppress it, or past
+            # EOF, where one invalid line makes GitHub 422 the whole inline
+            # review batch. Both chunk producers join on "\n" exactly —
+            # ingestion._chunk_python / _chunk_by_window build code with
+            # "\n".join(...), and chunks_from_diff emits one single-line chunk
+            # per added line — so "\n" is the only boundary that can be present.
+            for offset, raw in enumerate(chunk.code.split("\n")):
                 findings.extend(self._scan(chunk.path, chunk.start_line + offset, raw.strip()))
         return findings
 
