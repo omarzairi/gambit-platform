@@ -12,7 +12,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from .models import Finding
+from .models import Finding, Severity
 
 PRAGMA = "code-intel: ignore"
 DEFAULT_IGNORE_FILE = "cicd/security/.code-intelignore"
@@ -35,7 +35,7 @@ def load(path) -> Suppressions:
         return Suppressions()
     try:
         text = Path(path).read_text(encoding="utf-8")
-    except OSError:
+    except (UnicodeDecodeError, OSError):
         return Suppressions()
     patterns = []
     for raw in text.splitlines():
@@ -68,7 +68,7 @@ def is_excluded(path: str, sup: Suppressions) -> bool:
     return False
 
 
-def apply(findings: list[Finding], sup: Suppressions, line_lookup: dict) -> tuple:
+def apply(findings: list[Finding], sup: Suppressions, line_lookup: dict) -> tuple[list[Finding], list[Finding]]:
     """Split findings into (kept, dropped).
 
     `line_lookup` maps (file, line) -> source text of that line, used for the
@@ -87,6 +87,6 @@ def apply(findings: list[Finding], sup: Suppressions, line_lookup: dict) -> tupl
     return kept, dropped
 
 
-def blocking(findings: list[Finding], block_on: set) -> list[Finding]:
+def blocking(findings: list[Finding], block_on: set[Severity]) -> list[Finding]:
     """Findings whose severity is in `block_on` — these fail the CI gate."""
     return [f for f in findings if f.severity in block_on]
