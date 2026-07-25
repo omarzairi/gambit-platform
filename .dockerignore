@@ -23,8 +23,11 @@
 #   mcp-servers/code-intel-server/*.py
 #   mcp-servers/code-intel-server/requirements.txt
 
-# Test suites and their fixtures.
+# Test suites and their fixtures, plus the pytest scaffolding that only exists to
+# put them on sys.path. Excluding tests/ while shipping conftest.py would defeat
+# the rationale above.
 **/tests/
+**/conftest.py
 
 # Python build and cache noise.
 **/__pycache__/
