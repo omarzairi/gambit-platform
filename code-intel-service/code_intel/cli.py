@@ -62,13 +62,23 @@ def _read_diff(path: str) -> str:
     comment steps would fail too. A malformed diff must never be a hard error —
     the same hardening suppress.load() already has — so undecodable bytes are
     replaced. At worst a mojibake line yields a slightly odd quoted snippet.
+
+    newline="" is load-bearing, not cosmetic. Without it `open` defaults to
+    universal-newline mode, which rewrites every "\\r" and "\\r\\n" to "\\n"
+    BEFORE chunks_from_diff sees a byte. git only ever ends a diff line with
+    "\\n", so a lone "\\r" is ordinary line CONTENT to git — but universal
+    newlines promote it to a line boundary, letting one added line fabricate a
+    synthetic header block and hijack the file path exactly as str.splitlines()
+    did. It also made chunks_from_diff's rstrip("\\r") dead code on this path.
+    Reading the bytes verbatim is what makes "split on \\n only" true end to end;
+    the stdin branch below already does, because it decodes raw bytes itself.
     """
     if path == "-":
         buffer = getattr(sys.stdin, "buffer", None)
         if buffer is not None:
             return buffer.read().decode("utf-8", errors="replace")
         return sys.stdin.read()
-    with open(path, encoding="utf-8", errors="replace") as fh:
+    with open(path, encoding="utf-8", errors="replace", newline="") as fh:
         return fh.read()
 
 
