@@ -25,6 +25,28 @@ def test_analyze_repo_rejects_path_traversal(tmp_path, monkeypatch):
     assert out.startswith("[analyze_repo] error:")
 
 
+def test_analyze_repo_rejects_non_directory(tmp_path, monkeypatch):
+    (tmp_path / "f.py").write_text("x = 1\n", encoding="utf-8")
+    monkeypatch.setattr(config, "TARGET_REPO_DIR", tmp_path)
+    monkeypatch.setattr(tools, "record", lambda *a, **k: None)
+    out = tools.run_analyze_repo(path="f.py")
+    assert out.startswith("[analyze_repo] error:")
+
+
+def test_analyze_repo_engine_error_is_reported_and_audited(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "TARGET_REPO_DIR", tmp_path)
+    logged = []
+    monkeypatch.setattr(tools, "record", lambda *a, **k: logged.append(a))
+
+    def boom(*a, **k):
+        raise RuntimeError("kaboom")
+
+    monkeypatch.setattr(tools.code_intel, "analyze_repo", boom)
+    out = tools.run_analyze_repo(path=".")
+    assert out.startswith("[analyze_repo] error:")
+    assert logged and logged[0][2] == "error"
+
+
 def test_analyze_diff_returns_report(monkeypatch):
     monkeypatch.setattr(tools, "record", lambda *a, **k: None)
     diff = "--- a/s.py\n+++ b/s.py\n@@ -1 +1,2 @@\n x=1\n+y = eval(z)\n"
