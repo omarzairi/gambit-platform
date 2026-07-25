@@ -200,6 +200,12 @@ def chunks_from_diff(diff: str) -> list[Chunk]:
             new_line += 1
         elif line.startswith("-"):
             pass  # removed lines do not exist in the new file
+        elif line.startswith("\\"):
+            # "\ No newline at end of file" is a marker, not file content.
+            # Counting it would report every later added line in the hunk one
+            # line too high, and one wrong line makes GitHub reject the entire
+            # inline review batch with a 422 — dropping all inline comments.
+            pass
         else:
             new_line += 1
         prev = line

@@ -175,6 +175,27 @@ def test_multi_file_diff_parses_every_real_header():
     assert [(c.path, c.start_line) for c in chunks] == [("one.py", 2), ("two.py", 6)]
 
 
+def test_no_newline_marker_does_not_shift_later_line_numbers():
+    """'\\ No newline at end of file' is a marker, not a line of content.
+
+    Counting it reports later added lines one line too high, and one wrong line
+    makes GitHub reject the whole inline review batch with a 422.
+    """
+    diff = (
+        "diff --git a/svc.py b/svc.py\n"
+        "--- a/svc.py\n"
+        "+++ b/svc.py\n"
+        "@@ -1,2 +1,3 @@\n"
+        " import os\n"
+        "-old = 1\n"
+        "\\ No newline at end of file\n"
+        "+result = eval(payload)\n"
+    )
+    findings = analyze_diff(diff)
+    assert len(findings) == 1
+    assert findings[0].line == 2
+
+
 def test_analyze_diff_with_no_added_lines_returns_empty():
     diff = "--- a/svc.py\n+++ b/svc.py\n@@ -1,2 +1,1 @@\n import os\n-removed = 1\n"
     assert analyze_diff(diff) == []
