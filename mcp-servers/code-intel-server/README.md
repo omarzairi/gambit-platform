@@ -11,8 +11,19 @@ Port **8002**. Phase 3 of the Gambit roadmap.
 Every call is appended to `audit.log` (who/what/when/params/result).
 
 ## Run
-`pip install -r requirements.txt && python server.py` (installs the engine editable).
 
-## Deferred
-Dockerfile + docker-compose entry and CI/CD PR-review wiring land with the
-deployment-wiring slice.
+Locally (the engine is a separate package and must be installed explicitly):
+```bash
+pip install -e ../../code-intel-service -r requirements.txt
+python server.py
+```
+
+As a container — note the **repo-root build context**, needed because the image
+also copies `code-intel-service/`:
+```bash
+docker build -f mcp-servers/code-intel-server/Dockerfile -t gambit-code-intel-server .
+docker run -p 8002:8002 -v "$PWD:/workspace:ro" gambit-code-intel-server
+```
+Or `docker compose up code-intel-server`. Mount the repo to analyze at
+`/workspace`; `TARGET_REPO_DIR` defaults to it and `analyze_repo` refuses paths
+that escape it.

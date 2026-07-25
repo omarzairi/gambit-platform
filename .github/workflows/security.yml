@@ -81,10 +81,18 @@ jobs:
             skip-files: /usr/local/bin/terraform
           - name: cicd-server
             context: ./mcp-servers/cicd-server
+          - name: code-intel-server
+            context: .
+            dockerfile: mcp-servers/code-intel-server/Dockerfile
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - name: Build image
-        run: docker build -t gambit-${{ matrix.name }}:ci ${{ matrix.context }}
+        run: |
+          if [ -n "${{ matrix.dockerfile }}" ]; then
+            docker build -f "${{ matrix.dockerfile }}" -t gambit-${{ matrix.name }}:ci "${{ matrix.context }}"
+          else
+            docker build -t gambit-${{ matrix.name }}:ci "${{ matrix.context }}"
+          fi
       - name: Trivy image scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -141,12 +149,20 @@ jobs:
         if: steps.guard.outputs.enabled == 'true'
         run: |
           set -euo pipefail
-          services="agent-core:./agent-core infra-server:./mcp-servers/infra-server cicd-server:./mcp-servers/cicd-server"
+          services="agent-core:./agent-core:- infra-server:./mcp-servers/infra-server:- cicd-server:./mcp-servers/cicd-server:- code-intel-server:.:mcp-servers/code-intel-server/Dockerfile"
           for entry in $services; do
-            name="${entry%%:*}"; ctx="${entry#*:}"
+            name="${entry%%:*}"; rest="${entry#*:}"
+            ctx="${rest%%:*}"; dockerfile="${rest#*:}"
             [ -d "$ctx" ] || { echo "skip $name (no context yet)"; continue; }
+            if [ "$dockerfile" != "-" ] && [ ! -f "$dockerfile" ]; then
+              echo "skip $name (no dockerfile yet)"; continue
+            fi
             img="$ACR_LOGIN_SERVER/gambit-$name:${{ github.sha }}"
-            docker build -t "$img" "$ctx"
+            if [ "$dockerfile" = "-" ]; then
+              docker build -t "$img" "$ctx"
+            else
+              docker build -f "$dockerfile" -t "$img" "$ctx"
+            fi
             docker push "$img"
             cosign sign --yes "$img"
           done
