@@ -63,11 +63,13 @@ jobs:
         run: |
           jq -r '.summary' payload.json > summary.md
           existing=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
-            --jq 'map(select(.body | startswith("<!-- gambit-code-intel-review -->"))) | .[0].id // empty')
+            --jq 'map(select(.body | startswith("<!-- gambit-code-intel-review -->"))) | .[0].id // empty') || existing=""
           if [ -n "$existing" ]; then
-            gh api -X PATCH "repos/$REPO/issues/comments/$existing" -F body=@summary.md
+            gh api -X PATCH "repos/$REPO/issues/comments/$existing" -F body=@summary.md \
+              || echo "::warning::sticky summary comment could not be posted"
           else
-            gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@summary.md
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@summary.md \
+              || echo "::warning::sticky summary comment could not be posted"
           fi
 
       - name: Post inline review comments
