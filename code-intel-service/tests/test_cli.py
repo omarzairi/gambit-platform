@@ -122,6 +122,39 @@ def test_unknown_block_on_severity_raises(tmp_path):
         assert "hgih" in str(exc)
 
 
+def test_non_utf8_diff_file_does_not_raise(tmp_path):
+    """A PR touching a cp1252 file must not crash the gate with a traceback."""
+    path = tmp_path / "pr.patch"
+    path.write_bytes(
+        b"--- a/svc.py\n+++ b/svc.py\n@@ -1,1 +1,2 @@\n"
+        b" caf\xe9 = 1\n+result = eval(payload)\n"
+    )
+    rc = cli.main(["review", "--diff-file", str(path), "--ignore-file", "no-such-ignore-file"])
+    assert rc == 1
+
+
+def test_non_utf8_stdin_diff_does_not_raise(tmp_path, monkeypatch):
+    raw = (
+        b"--- a/svc.py\n+++ b/svc.py\n@@ -1,1 +1,2 @@\n"
+        b" caf\xe9 = 1\n+result = eval(payload)\n"
+    )
+
+    class _Stdin:
+        buffer = io.BytesIO(raw)
+
+    monkeypatch.setattr("sys.stdin", _Stdin())
+    assert cli.main(["review", "--diff-file", "-", "--ignore-file", "no-such-ignore-file"]) == 1
+
+
+def test_non_utf8_bytes_survive_as_replacement_chars(tmp_path, capsys):
+    """Undecodable bytes are replaced, so the diff still parses cleanly."""
+    path = tmp_path / "pr.patch"
+    path.write_bytes(b'--- a/s.py\n+++ b/s.py\n@@ -1,0 +1,1 @@\n+name = "caf\xe9"\n')
+    assert cli.main(["review", "--diff-file", str(path),
+                     "--ignore-file", "no-such-ignore-file"]) == 0
+    assert "No findings" in capsys.readouterr().out
+
+
 def test_advisory_llm_failure_never_changes_exit_code(tmp_path, capsys):
     """langchain is not installed, so the advisory pass must fail silently."""
     rc = _run(tmp_path, CLEAN_DIFF, "--advisory-llm", "--format", "github-review")

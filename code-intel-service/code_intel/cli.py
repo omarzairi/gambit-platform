@@ -48,9 +48,21 @@ def _parse_block_on(value: str) -> set:
 
 
 def _read_diff(path: str) -> str:
+    """Read a unified diff, tolerating bytes that are not valid UTF-8.
+
+    A PR that touches a cp1252/latin-1 text file makes `gh pr diff` emit raw
+    undecodable bytes. Raising UnicodeDecodeError here would give the developer a
+    traceback and no explanation: the payload file would be empty, so both
+    comment steps would fail too. A malformed diff must never be a hard error —
+    the same hardening suppress.load() already has — so undecodable bytes are
+    replaced. At worst a mojibake line yields a slightly odd quoted snippet.
+    """
     if path == "-":
+        buffer = getattr(sys.stdin, "buffer", None)
+        if buffer is not None:
+            return buffer.read().decode("utf-8", errors="replace")
         return sys.stdin.read()
-    with open(path, encoding="utf-8") as fh:
+    with open(path, encoding="utf-8", errors="replace") as fh:
         return fh.read()
 
 
