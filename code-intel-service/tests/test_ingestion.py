@@ -17,6 +17,52 @@ def test_chunks_python_by_function_and_class(tmp_path):
     assert by_symbol["Bar"].path == "m.py"
 
 
+def test_form_feed_does_not_misalign_python_line_numbers(tmp_path):
+    """`ast` counts lines by \\n only, so the slice must too.
+
+    With str.splitlines() the form feed became an extra boundary, making the line
+    list shorter than ast's numbering and shifting every later slice — so the
+    reported code and start_line disagreed with the file.
+    """
+    ff = chr(0x0C)
+    source = (
+        "import os\n"
+        "HEADER = 'page one" + ff + "page two'\n"
+        "\n"
+        "def target():\n"
+        "    return eval(payload)\n"
+    )
+    # write_bytes: Path.write_text has no newline= before 3.10 and would
+    # translate \n to \r\n on Windows.
+    (tmp_path / "m.py").write_bytes(source.encode("utf-8"))
+    chunks = {c.symbol: c for c in chunk_repo(tmp_path)}
+    assert "target" in chunks
+    target = chunks["target"]
+    assert target.start_line == 4
+    assert target.end_line == 5
+    # The slice must be the real body of `target`, not a form-feed-shifted window.
+    assert target.code.split("\n")[0] == "def target():"
+    assert "eval(payload)" in target.code
+
+
+def test_form_feed_does_not_misalign_window_fallback(tmp_path):
+    ff = chr(0x0C)
+    (tmp_path / "a.ts").write_bytes(
+        ("const x = 1;" + ff + "const y = 2;\n").encode("utf-8"))
+    chunks = chunk_repo(tmp_path)
+    assert len(chunks) == 1
+    assert chunks[0].start_line == 1
+    assert chunks[0].end_line == 1   # one \n-line, not two
+
+
+def test_split_lines_drops_only_the_final_newline(tmp_path):
+    assert ingestion._split_lines("a\nb\n") == ["a", "b"]
+    assert ingestion._split_lines("a\nb") == ["a", "b"]
+    assert ingestion._split_lines("") == []
+    assert ingestion._split_lines("a\n\n") == ["a", ""]
+    assert ingestion._split_lines("x" + chr(0x0C) + "y") == ["x" + chr(0x0C) + "y"]
+
+
 def test_non_python_uses_line_window_fallback(tmp_path):
     (tmp_path / "a.ts").write_text("const x = 1;\nconst y = 2;\n", encoding="utf-8")
     chunks = chunk_repo(tmp_path)
