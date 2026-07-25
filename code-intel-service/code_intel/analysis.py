@@ -144,13 +144,13 @@ def analyze_repo(path: str, query: str = "general code review", top_k: int = 20)
 
 
 def analyze_diff(diff: str, query: str = "review changed code") -> list[Finding]:
-    chunks = _chunks_from_diff(diff)
+    chunks = chunks_from_diff(diff)
     if not chunks:
         return []
     return get_analyzer().analyze(chunks, query)
 
 
-def _chunks_from_diff(diff: str) -> list[Chunk]:
+def chunks_from_diff(diff: str) -> list[Chunk]:
     chunks: list[Chunk] = []
     current_file = "unknown"
     new_line = 0
