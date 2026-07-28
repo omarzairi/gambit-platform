@@ -441,3 +441,11 @@ def test_get_analyzer_selects_by_env(monkeypatch):
         raise AssertionError("expected ValueError")
     except ValueError:
         pass
+
+
+def test_parse_findings_reads_patch_and_tags_source_llm():
+    text = ('[{"file":"a.py","line":1,"severity":"high","category":"security",'
+            '"explanation":"x","suggested_patch":"--- a\\n+++ b\\n"}]')
+    finding = _parse_findings(text)[0]
+    assert finding.suggested_patch == "--- a\n+++ b\n"
+    assert finding.source == "llm"

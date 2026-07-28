@@ -126,6 +126,8 @@ def _parse_findings(text: str) -> list[Finding]:
                 category=_to_category(item.get("category")),
                 explanation=str(item.get("explanation", "")),
                 suggested_fix=item.get("suggested_fix"),
+                suggested_patch=item.get("suggested_patch"),
+                source="llm",
             ))
         except (KeyError, TypeError, ValueError):
             continue
