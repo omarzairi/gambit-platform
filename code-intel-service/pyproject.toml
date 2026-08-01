@@ -7,7 +7,7 @@ name = "gambit-code-intel"
 version = "0.1.0"
 description = "Gambit Code Intelligence RAG engine"
 requires-python = ">=3.12"
-dependencies = ["numpy>=1.26"]
+dependencies = ["numpy>=1.26", "pylint>=3.0"]
 
 [tool.setuptools.packages.find]
 include = ["code_intel*"]
