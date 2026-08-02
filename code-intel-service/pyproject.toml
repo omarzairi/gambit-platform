@@ -11,3 +11,6 @@ dependencies = ["numpy>=1.26", "pylint>=3.0"]
 
 [tool.setuptools.packages.find]
 include = ["code_intel*"]
+
+[tool.setuptools.package-data]
+code_intel = ["eslint.config.mjs"]

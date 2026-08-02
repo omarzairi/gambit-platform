@@ -121,3 +121,93 @@ def test_lint_files_returns_notes_from_unavailable_linters(monkeypatch):
     _stub(monkeypatch, returncode=1, stdout="not json")
     _findings, notes = linters.lint_files(["svc.py"], ".")
     assert notes and "pylint" in notes[0]
+
+
+ESLINT_JSON = json.dumps([
+    {"filePath": "/repo/src/app.ts", "messages": [
+        {"ruleId": "no-eval", "severity": 2, "line": 4, "message": "eval can be harmful"},
+        {"ruleId": "no-unused-vars", "severity": 1, "line": 9, "message": "'x' is unused"},
+        {"ruleId": "no-empty", "severity": 2, "line": 12, "message": "Empty block"},
+    ]},
+])
+
+
+def test_eslint_maps_severity_and_category(monkeypatch, tmp_path):
+    cfg = tmp_path / "eslint.config.mjs"
+    cfg.write_text("export default [];\n", encoding="utf-8")
+    monkeypatch.setattr(linters, "ESLINT_CONFIG", cfg)
+    monkeypatch.setattr(linters, "_eslint_available", lambda: True)
+    _stub(monkeypatch, returncode=1, stdout=ESLINT_JSON)
+    result = linters.EslintLinter().run(["src/app.ts"], "/repo")
+    assert result.available
+    by_line = {f.line: f for f in result.findings}
+    assert by_line[4].severity == Severity.HIGH        # sev 2 -> blocks
+    assert by_line[4].category == Category.SECURITY    # no-eval explicit
+    assert by_line[9].severity == Severity.LOW         # sev 1
+    assert by_line[12].category == Category.ERROR_HANDLING
+    assert {f.source for f in result.findings} == {"eslint"}
+
+
+def test_eslint_paths_are_repo_relative_posix(monkeypatch, tmp_path):
+    cfg = tmp_path / "eslint.config.mjs"
+    cfg.write_text("export default [];\n", encoding="utf-8")
+    monkeypatch.setattr(linters, "ESLINT_CONFIG", cfg)
+    monkeypatch.setattr(linters, "_eslint_available", lambda: True)
+    _stub(monkeypatch, stdout=ESLINT_JSON)
+    files = {f.file for f in linters.EslintLinter().run(["src/app.ts"], "/repo").findings}
+    assert files == {"src/app.ts"}
+
+
+def test_eslint_uses_our_config_and_refuses_lookup(monkeypatch, tmp_path):
+    """--no-config-lookup is what enforces 'our config, not theirs'. Without it
+    eslint resolves the target repo's config AND its plugins."""
+    cfg = tmp_path / "eslint.config.mjs"
+    cfg.write_text("export default [];\n", encoding="utf-8")
+    monkeypatch.setattr(linters, "ESLINT_CONFIG", cfg)
+    monkeypatch.setattr(linters, "_eslint_available", lambda: True)
+    record = []
+    _stub(monkeypatch, stdout="[]", record=record)
+    linters.EslintLinter().run(["src/app.ts"], "/repo")
+    argv = record[0][0]
+    assert "--no-config-lookup" in argv
+    assert argv[argv.index("--config") + 1] == str(linters.ESLINT_CONFIG)
+
+
+def test_eslint_missing_binary_is_unavailable(monkeypatch):
+    monkeypatch.setattr(linters, "_eslint_available", lambda: False)
+    result = linters.EslintLinter().run(["src/app.ts"], "/repo")
+    assert not result.available
+    assert "not installed" in result.note
+
+
+def test_eslint_missing_bundled_config_is_unavailable(monkeypatch, tmp_path):
+    """The silent failure mode: package-data omitted, so the config never ships."""
+    monkeypatch.setattr(linters, "_eslint_available", lambda: True)
+    monkeypatch.setattr(linters, "ESLINT_CONFIG", tmp_path / "definitely-absent.mjs")
+    result = linters.EslintLinter().run(["src/app.ts"], "/repo")
+    assert not result.available
+    assert "config" in result.note
+
+
+def test_eslint_applies_to_js_family_only():
+    eslint = linters.EslintLinter()
+    for good in ("a.js", "a.jsx", "a.ts", "a.tsx", "a.mjs", "a.cjs"):
+        assert eslint.applies_to(good)
+    assert not eslint.applies_to("a.py")
+
+
+def test_get_linters_includes_both():
+    assert {linter.name for linter in linters.get_linters()} == {"pylint", "eslint"}
+
+
+def test_lint_files_dispatches_each_file_to_its_own_linter(monkeypatch, tmp_path):
+    cfg = tmp_path / "eslint.config.mjs"
+    cfg.write_text("export default [];\n", encoding="utf-8")
+    monkeypatch.setattr(linters, "ESLINT_CONFIG", cfg)
+    monkeypatch.setattr(linters, "_eslint_available", lambda: True)
+    record = []
+    _stub(monkeypatch, stdout="[]", record=record)
+    linters.lint_files(["a.py", "b.ts"], ".")
+    sent = [argv for argv, _cwd, _timeout in record]
+    assert any("a.py" in argv and "b.ts" not in argv for argv in sent)
+    assert any("b.ts" in argv and "a.py" not in argv for argv in sent)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -40,6 +41,19 @@ _PYLINT_CATEGORY = {
     "W1514": Category.PERFORMANCE,
     "R1732": Category.PERFORMANCE,
 }
+
+_ESLINT_CATEGORY = {
+    "no-eval": Category.SECURITY,
+    "no-implied-eval": Category.SECURITY,
+    "no-new-func": Category.SECURITY,
+    "no-empty": Category.ERROR_HANDLING,
+    "no-unsafe-finally": Category.ERROR_HANDLING,
+}
+
+# Ships inside the package. pyproject's [tool.setuptools.package-data] must list
+# it — packages.find only collects modules, so without that stanza the file is
+# absent from an installed copy and eslint silently never runs.
+ESLINT_CONFIG = Path(__file__).parent / "eslint.config.mjs"
 
 
 @dataclass(frozen=True)
@@ -123,8 +137,83 @@ def _pylint_findings(raw):
         )
 
 
+def _eslint_available() -> bool:
+    return shutil.which("eslint") is not None
+
+
+class EslintLinter:
+    """ESLint over the JS/TS family, against OUR bundled flat config."""
+
+    name = "eslint"
+
+    def applies_to(self, path: str) -> bool:
+        return path.endswith(JS_EXTENSIONS)
+
+    def run(self, files: list, root) -> LinterResult:
+        if not files:
+            return LinterResult((), True)
+        if not _eslint_available():
+            return LinterResult(
+                (), False, "eslint is not installed; JS/TS files were not linted"
+            )
+        if not ESLINT_CONFIG.is_file():
+            return LinterResult(
+                (), False,
+                f"bundled eslint config is missing at {ESLINT_CONFIG}; JS/TS files were not linted",
+            )
+        argv = [
+            "eslint", "--no-config-lookup", "--config", str(ESLINT_CONFIG),
+            "--format", "json",
+        ]
+        argv.extend(files)
+        try:
+            _rc, stdout, stderr = _run_process(argv, root, TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            return LinterResult((), False, f"eslint timed out after {TIMEOUT_SECONDS}s")
+        except OSError as exc:
+            return LinterResult((), False, f"eslint could not be started: {exc}")
+        # Exit status ignored for the same reason as pylint: eslint returns 1
+        # whenever it reports an error.
+        try:
+            raw = json.loads(stdout or "[]")
+        except json.JSONDecodeError:
+            return LinterResult(
+                (), False, f"eslint output was not JSON: {_first_line(stderr, stdout)}"
+            )
+        return LinterResult(tuple(_eslint_findings(raw, root)), True)
+
+
+def _relative_posix(file_path: str, root) -> str:
+    """Repo-relative POSIX path — Finding.file is matched against git paths."""
+    raw = str(file_path).replace(os.sep, "/")
+    prefix = str(root).replace(os.sep, "/").rstrip("/") + "/"
+    if raw.startswith(prefix):
+        return raw[len(prefix):]
+    return raw.lstrip("/")
+
+
+def _eslint_findings(raw, root):
+    for entry in raw:
+        rel = _relative_posix(entry.get("filePath", ""), root)
+        for msg in entry.get("messages", []):
+            try:
+                line = int(msg.get("line", 0) or 0)
+                severity_code = int(msg.get("severity", 1))
+            except (TypeError, ValueError):
+                continue
+            rule = msg.get("ruleId") or "eslint"
+            yield Finding(
+                file=rel,
+                line=line,
+                severity=Severity.HIGH if severity_code == 2 else Severity.LOW,
+                category=_ESLINT_CATEGORY.get(rule, Category.CORRECTNESS),
+                explanation=f"{msg.get('message', '')} ({rule})",
+                source="eslint",
+            )
+
+
 def get_linters() -> tuple:
-    return (PylintLinter(),)
+    return (PylintLinter(), EslintLinter())
 
 
 def lint_files(files, root) -> tuple:
