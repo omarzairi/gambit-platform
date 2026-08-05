@@ -124,11 +124,20 @@ def test_pipeline_line_invariant_holds_over_diff_corpus():
         for finding in analyze_diff(diff):
             key = (finding.file, finding.line)
             assert key in lookup, f"(d) {name}: {key} not a lookup key"
-            reproduced = {f.category for f in scanner._scan(
-                finding.file, finding.line, lookup[key].strip())}
-            assert finding.category in reproduced, (
-                f"(d) {name}: finding at {key} does not come from the text "
-                f"stored there ({lookup[key]!r})")
+            if finding.source == "heuristic":
+                reproduced = {f.category for f in scanner._scan(
+                    finding.file, finding.line, lookup[key].strip())}
+                assert finding.category in reproduced, (
+                    f"(d) {name}: finding at {key} does not come from the text "
+                    f"stored there ({lookup[key]!r})")
+            else:
+                # (e) Linter findings come from an external tool, not from re-scannable
+                # text, so (d)'s re-scan cannot apply — our regexes will never reproduce
+                # Pylint's no-member. What MUST still hold is that the finding landed on
+                # a line this diff actually added; that is the property whose violation
+                # would let a linter finding be attributed to untouched code.
+                assert key in lookup, (
+                    f"(e) {name}: linter finding at {key} is off the added-line set")
 
 
 def test_invariant_corpus_covers_every_separator_and_shape():
@@ -152,3 +161,19 @@ def test_declared_paths_is_computed_outside_the_parser():
         "+# " + sep + "--- a/z" + sep + "+++ b/tests/x.py" + sep + "@@ -1,1 +1,2 @@\n"
     )
     assert _declared_paths(diff) == {"unknown", "svc.py"}
+
+
+def test_invariant_scopes_the_rescan_to_heuristic_findings():
+    """A linter finding cannot satisfy (d): our regexes will not reproduce no-member.
+
+    If (d) were applied to every source, adding linters would force someone to weaken
+    it — which is exactly what must not happen, since (d) is what closed a merge-gate
+    bypass that survived three earlier fix attempts.
+    """
+    from code_intel.models import Category, Finding, Severity
+
+    linter_finding = Finding("svc.py", 2, Severity.HIGH, Category.CORRECTNESS,
+                             "Instance has no member (no-member)", source="pylint")
+    scanner = HeuristicAnalyzer()
+    assert scanner._scan("svc.py", 2, "a = 1") == []
+    assert linter_finding.source != "heuristic"

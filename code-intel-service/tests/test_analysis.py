@@ -449,3 +449,66 @@ def test_parse_findings_reads_patch_and_tags_source_llm():
     finding = _parse_findings(text)[0]
     assert finding.suggested_patch == "--- a\n+++ b\n"
     assert finding.source == "llm"
+
+
+# --- Task 4: linter composition -------------------------------------------------
+
+import code_intel.analysis as _analysis  # noqa: E402
+from code_intel.models import Finding as _Finding  # noqa: E402
+
+DIFF_TWO_ADDED = (
+    "diff --git a/svc.py b/svc.py\n--- a/svc.py\n+++ b/svc.py\n"
+    "@@ -1,1 +1,3 @@\n import os\n+a = 1\n+b = 2\n"
+)
+
+
+def _lint_stub(monkeypatch, findings, notes=()):
+    monkeypatch.setattr(
+        _analysis, "lint_files", lambda files, root: (list(findings), list(notes))
+    )
+
+
+def test_analyze_diff_without_repo_root_never_lints(monkeypatch):
+    """Backward compatibility: the no-root path must not touch the filesystem."""
+
+    def boom(files, root):
+        raise AssertionError("lint_files must not be called without repo_root")
+
+    monkeypatch.setattr(_analysis, "lint_files", boom)
+    assert analyze_diff(DIFF_TWO_ADDED) == []
+
+
+def test_analyze_diff_includes_linter_findings_on_added_lines(monkeypatch):
+    hit = _Finding("svc.py", 2, Severity.HIGH, Category.CORRECTNESS, "no-member", source="pylint")
+    _lint_stub(monkeypatch, [hit])
+    findings = analyze_diff(DIFF_TWO_ADDED, repo_root=".")
+    assert [(f.file, f.line, f.source) for f in findings] == [("svc.py", 2, "pylint")]
+
+
+def test_analyze_diff_drops_linter_findings_on_untouched_lines(monkeypatch):
+    """A pre-existing problem on a line the author never touched must not fail their PR."""
+    stale = _Finding("svc.py", 99, Severity.HIGH, Category.CORRECTNESS, "old", source="pylint")
+    _lint_stub(monkeypatch, [stale])
+    assert analyze_diff(DIFF_TWO_ADDED, repo_root=".") == []
+
+
+def test_analyze_diff_detailed_returns_linter_notes(monkeypatch):
+    _lint_stub(monkeypatch, [], ["pylint is not installed"])
+    findings, notes = _analysis.analyze_diff_detailed(DIFF_TWO_ADDED, repo_root=".")
+    assert findings == []
+    assert notes == ["pylint is not installed"]
+
+
+def test_analyze_diff_detailed_without_root_reports_no_notes():
+    findings, notes = _analysis.analyze_diff_detailed(DIFF_TWO_ADDED)
+    assert notes == []
+
+
+def test_build_prompt_includes_static_analysis_when_supplied():
+    prompt = _build_prompt("security", "# x.py:1 (s)\ny = 1", "x.py:1 no-member (pylint)")
+    assert "STATIC ANALYSIS" in prompt
+    assert "no-member" in prompt
+
+
+def test_build_prompt_omits_static_analysis_section_when_empty():
+    assert "STATIC ANALYSIS" not in _build_prompt("security", "code")

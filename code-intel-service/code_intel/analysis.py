@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from typing import Any, Protocol
 
 from . import config
 from .embeddings import get_embedder
 from .ingestion import chunk_repo
+from .linters import lint_files
 from .models import Category, Chunk, Finding, Severity
 from .store import InMemoryVectorStore
 
@@ -82,15 +84,22 @@ class LLMAnalyzer:
         return _parse_findings(content if isinstance(content, str) else str(content))
 
 
-def _build_prompt(query: str, context: str) -> str:
+def _build_prompt(query: str, context: str, lint_context: str = "") -> str:
+    extra = ""
+    if lint_context:
+        extra = (
+            "\n\nSTATIC ANALYSIS (from Pylint/ESLint on these files — use it as "
+            "evidence, and do not simply restate it):\n" + lint_context
+        )
     return (
         "You are a senior code reviewer. Analyze the following code for bugs, "
         "security issues, and code smells.\n"
         f"Focus: {query}\n\n"
         "Return ONLY a JSON array of objects with keys: file, line, severity "
         "(low|medium|high|critical), category (security|error-handling|"
-        "maintainability|performance|correctness), explanation, suggested_fix.\n\n"
-        f"CODE:\n{context}"
+        "maintainability|performance|correctness), explanation, suggested_fix, "
+        "suggested_patch (a unified diff, or null).\n\n"
+        f"CODE:\n{context}{extra}"
     )
 
 
@@ -152,14 +161,42 @@ def analyze_repo(path: str, query: str = "general code review", top_k: int = 20)
     store.add(chunks, embedder.embed([c.code for c in chunks]))
     query_vec = embedder.embed([query])[0]
     retrieved = [c for c, _ in store.search(query_vec, top_k)]
-    return get_analyzer().analyze(retrieved, query)
+    findings = list(get_analyzer().analyze(retrieved, query))
+    # Retrieval already narrowed to top_k, so only those files are linted.
+    lint_findings, _notes = lint_files(sorted({c.path for c in retrieved}), path)
+    findings.extend(lint_findings)
+    return findings
 
 
-def analyze_diff(diff: str, query: str = "review changed code") -> list[Finding]:
+def analyze_diff_detailed(diff: str, query: str = "review changed code", repo_root=None) -> tuple:
+    """Analyze a unified diff. Returns (findings, notes).
+
+    `repo_root` is optional because linters need real files and a diff has none — it
+    carries added lines, not file contents. Without a root this is exactly the original
+    behavior: heuristics over added lines, no filesystem access.
+
+    Linter diagnostics are filtered to the added-line set. Linting a changed file also
+    surfaces PRE-EXISTING problems on untouched lines, and reporting those would fail a
+    PR for code its author never wrote.
+    """
     chunks = chunks_from_diff(diff)
     if not chunks:
-        return []
-    return get_analyzer().analyze(chunks, query)
+        return [], []
+    findings = list(get_analyzer().analyze(chunks, query))
+    notes: list = []
+    if repo_root is not None:
+        added = {(c.path, c.start_line) for c in chunks}
+        root = Path(repo_root)
+        files = sorted({c.path for c in chunks if (root / c.path).is_file()})
+        lint_findings, notes = lint_files(files, root)
+        findings.extend(f for f in lint_findings if (f.file, f.line) in added)
+    return findings, notes
+
+
+def analyze_diff(diff: str, query: str = "review changed code", repo_root=None) -> list[Finding]:
+    """Findings-only wrapper; callers wanting linter availability use the detailed form."""
+    findings, _notes = analyze_diff_detailed(diff, query, repo_root)
+    return findings
 
 
 def chunks_from_diff(diff: str) -> list[Chunk]:
