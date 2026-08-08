@@ -512,3 +512,62 @@ def test_build_prompt_includes_static_analysis_when_supplied():
 
 def test_build_prompt_omits_static_analysis_section_when_empty():
     assert "STATIC ANALYSIS" not in _build_prompt("security", "code")
+
+
+# --- Task 5: get_refactor_suggestion --------------------------------------------
+
+import json as _json  # noqa: E402
+
+import code_intel.linters as _linters  # noqa: E402
+
+REFACTOR_JSON = _json.dumps([
+    {"type": "refactor", "message-id": "R0914", "path": "svc.py", "line": 10,
+     "symbol": "too-many-locals", "message": "Too many local variables", "obj": "run"},
+    {"type": "refactor", "message-id": "R0912", "path": "svc.py", "line": 40,
+     "symbol": "too-many-branches", "message": "Too many branches", "obj": "other"},
+])
+
+
+def _pylint_stub(monkeypatch, payload=REFACTOR_JSON, record=None):
+    def fake(argv, cwd, timeout):
+        if record is not None:
+            record.append(argv)
+        return 4, payload, ""
+
+    monkeypatch.setattr(_linters, "_run_process", fake)
+
+
+def test_get_refactor_suggestion_returns_pylint_refactor_items(monkeypatch, tmp_path):
+    target = tmp_path / "svc.py"
+    target.write_text("x = 1\n", encoding="utf-8")
+    _pylint_stub(monkeypatch)
+    findings = _analysis.get_refactor_suggestion(str(target))
+    assert [f.line for f in findings] == [10, 40]
+    assert {f.source for f in findings} == {"pylint"}
+
+
+def test_get_refactor_suggestion_filters_by_symbol(monkeypatch, tmp_path):
+    target = tmp_path / "svc.py"
+    target.write_text("x = 1\n", encoding="utf-8")
+    _pylint_stub(monkeypatch)
+    assert [f.line for f in _analysis.get_refactor_suggestion(str(target), symbol="run")] == [10]
+
+
+def test_get_refactor_suggestion_enables_only_the_refactor_category(monkeypatch, tmp_path):
+    target = tmp_path / "svc.py"
+    target.write_text("x = 1\n", encoding="utf-8")
+    record = []
+    _pylint_stub(monkeypatch, payload="[]", record=record)
+    _analysis.get_refactor_suggestion(str(target))
+    assert "--disable=all" in record[0]
+    assert "--enable=R" in record[0]
+
+
+def test_get_refactor_suggestion_missing_file_returns_empty():
+    assert _analysis.get_refactor_suggestion("no/such/file.py") == []
+
+
+def test_get_refactor_suggestion_is_exported():
+    from code_intel import get_refactor_suggestion as exported
+
+    assert callable(exported)

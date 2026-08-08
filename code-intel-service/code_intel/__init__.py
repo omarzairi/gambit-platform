@@ -1,4 +1,9 @@
-from .analysis import analyze_diff, analyze_repo, chunks_from_diff
+from .analysis import (
+    analyze_diff,
+    analyze_repo,
+    chunks_from_diff,
+    get_refactor_suggestion,
+)
 from .models import Category, Chunk, Finding, Severity
 
 __all__ = [
@@ -9,4 +14,5 @@ __all__ = [
     "analyze_diff",
     "analyze_repo",
     "chunks_from_diff",
+    "get_refactor_suggestion",
 ]

@@ -240,3 +240,31 @@ def lint_files(files, root) -> tuple:
         if result.note:
             notes.append(result.note)
     return findings, notes
+
+
+def refactor_opportunities(file: str, root, symbol=None) -> LinterResult:
+    """Pylint's R (refactor) category only, for one file.
+
+    `--disable=all --enable=R` is what makes this precise rather than a filter over
+    everything: it asks pylint for exactly the category the tool is named for.
+    """
+    argv = [
+        sys.executable, "-m", "pylint",
+        "--output-format=json", "--score=n", "--persistent=no",
+        "--disable=all", "--enable=R", file,
+    ]
+    try:
+        _rc, stdout, stderr = _run_process(argv, root, TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        return LinterResult((), False, f"pylint timed out after {TIMEOUT_SECONDS}s")
+    except OSError as exc:
+        return LinterResult((), False, f"pylint could not be started: {exc}")
+    try:
+        raw = json.loads(stdout or "[]")
+    except json.JSONDecodeError:
+        return LinterResult(
+            (), False, f"pylint output was not JSON: {_first_line(stderr, stdout)}"
+        )
+    if symbol:
+        raw = [item for item in raw if str(item.get("obj", "")) == symbol]
+    return LinterResult(tuple(_pylint_findings(raw)), True)

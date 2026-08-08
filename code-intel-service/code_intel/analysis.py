@@ -8,7 +8,7 @@ from typing import Any, Protocol
 from . import config
 from .embeddings import get_embedder
 from .ingestion import chunk_repo
-from .linters import lint_files
+from .linters import lint_files, refactor_opportunities
 from .models import Category, Chunk, Finding, Severity
 from .store import InMemoryVectorStore
 
@@ -279,3 +279,32 @@ def chunks_from_diff(diff: str) -> list[Chunk]:
             new_line += 1
         prev = line
     return chunks
+
+
+def get_refactor_suggestion(path: str, symbol: str | None = None) -> list[Finding]:
+    """Refactor opportunities for one file.
+
+    Offline this is Pylint's R category — literally the refactor category — so the tool
+    stays useful with no key configured, which keeps the offline-by-default rule intact.
+    With CODE_INTEL_ANALYZER=llm it additionally asks the model for prose plus a unified
+    diff in suggested_patch.
+    """
+    target = Path(path)
+    if not target.is_file():
+        return []
+    result = refactor_opportunities(target.name, target.parent, symbol)
+    findings = list(result.findings)
+    if config.analyzer_name() != "llm":
+        return findings
+    try:
+        text = target.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return findings
+    chunk = Chunk(path=target.name, symbol=symbol or target.stem,
+                  start_line=1, end_line=len(text.split("\n")), code=text)
+    try:
+        findings.extend(get_analyzer().analyze([chunk], "suggest refactors"))
+    except Exception:
+        # Advisory: a model failure must never make the tool useless.
+        pass
+    return findings
