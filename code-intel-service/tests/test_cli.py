@@ -320,3 +320,44 @@ def test_chunks_from_diff_is_public():
     from code_intel import chunks_from_diff
 
     assert [c.path for c in chunks_from_diff(DIFF_WITH_EVAL)] == ["svc.py"]
+
+
+# --- Task 6: repo-root, patch rendering, availability notes ---------------------
+
+import code_intel.cli as _cli_mod  # noqa: E402
+
+
+def test_repo_root_flag_is_passed_through(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake(diff, query="review changed code", repo_root=None):
+        seen["root"] = repo_root
+        return [], []
+
+    monkeypatch.setattr(_cli_mod, "analyze_diff_detailed", fake)
+    cli.main(["review", "--diff-file", _write(tmp_path, CLEAN_DIFF),
+              "--ignore-file", "none", "--repo-root", str(tmp_path)])
+    assert seen["root"] == str(tmp_path)
+
+
+def test_linter_notes_appear_in_the_summary(tmp_path, monkeypatch, capsys):
+    """A gate that silently stopped linting would be green-while-enforcing-nothing."""
+    monkeypatch.setattr(_cli_mod, "analyze_diff_detailed",
+                        lambda d, query="q", repo_root=None: ([], ["pylint is not installed"]))
+    cli.main(["review", "--diff-file", _write(tmp_path, CLEAN_DIFF),
+              "--ignore-file", "none", "--repo-root", "."])
+    assert "pylint is not installed" in capsys.readouterr().out
+
+
+def test_suggested_patch_is_rendered_fenced(tmp_path, monkeypatch, capsys):
+    from code_intel.models import Category, Finding, Severity
+
+    patch = "--- a/svc.py\n+++ b/svc.py\n@@ -1 +1 @@\n-a\n+b\n"
+    finding = Finding("svc.py", 2, Severity.HIGH, Category.SECURITY, "bad", "fix it", patch)
+    monkeypatch.setattr(_cli_mod, "analyze_diff_detailed",
+                        lambda d, query="q", repo_root=None: ([finding], []))
+    cli.main(["review", "--diff-file", _write(tmp_path, CLEAN_DIFF),
+              "--ignore-file", "none", "--format", "github-review"])
+    body = json.loads(capsys.readouterr().out)["review"]["comments"][0]["body"]
+    assert "```diff" in body
+    assert patch.rstrip("\n") in body
