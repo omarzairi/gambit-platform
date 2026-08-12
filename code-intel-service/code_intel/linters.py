@@ -103,6 +103,14 @@ class PylintLinter:
         # Exit status is deliberately ignored: pylint returns a bitmask, so
         # non-zero merely means it emitted messages. Treating that as failure
         # would discard every real result.
+        # Empty stdout means the tool never ran (e.g. the module is absent):
+        # a real run always emits at least "[]". Coercing it to [] here would
+        # report "ran fine, found nothing" and suppress the availability note,
+        # which is the silent-degradation failure this whole seam exists to avoid.
+        if not stdout.strip():
+            return LinterResult(
+                (), False, f"pylint produced no output: {_first_line(stderr)}"
+            )
         try:
             raw = json.loads(stdout or "[]")
         except json.JSONDecodeError:
@@ -174,6 +182,14 @@ class EslintLinter:
             return LinterResult((), False, f"eslint could not be started: {exc}")
         # Exit status ignored for the same reason as pylint: eslint returns 1
         # whenever it reports an error.
+        # Empty stdout means the tool never ran (e.g. the module is absent):
+        # a real run always emits at least "[]". Coercing it to [] here would
+        # report "ran fine, found nothing" and suppress the availability note,
+        # which is the silent-degradation failure this whole seam exists to avoid.
+        if not stdout.strip():
+            return LinterResult(
+                (), False, f"eslint produced no output: {_first_line(stderr)}"
+            )
         try:
             raw = json.loads(stdout or "[]")
         except json.JSONDecodeError:

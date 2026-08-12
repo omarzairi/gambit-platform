@@ -211,3 +211,41 @@ def test_lint_files_dispatches_each_file_to_its_own_linter(monkeypatch, tmp_path
     sent = [argv for argv, _cwd, _timeout in record]
     assert any("a.py" in argv and "b.ts" not in argv for argv in sent)
     assert any("b.ts" in argv and "a.py" not in argv for argv in sent)
+
+
+def test_pylint_empty_stdout_is_unavailable_not_a_clean_run(monkeypatch):
+    """A missing pylint exits non-zero with EMPTY stdout. Coercing that to [] would
+    report 'ran fine, found nothing' and suppress the availability note — the exact
+    silent degradation the note exists to prevent. A real run always emits at least [].
+    """
+    _stub(monkeypatch, returncode=1, stdout="", stderr="No module named pylint")
+    result = linters.PylintLinter().run(["svc.py"], ".")
+    assert not result.available
+    assert "pylint" in result.note
+
+
+def test_eslint_empty_stdout_is_unavailable_not_a_clean_run(monkeypatch, tmp_path):
+    cfg = tmp_path / "eslint.config.mjs"
+    cfg.write_text("export default [];\n", encoding="utf-8")
+    monkeypatch.setattr(linters, "ESLINT_CONFIG", cfg)
+    monkeypatch.setattr(linters, "_eslint_available", lambda: True)
+    _stub(monkeypatch, returncode=2, stdout="", stderr="Cannot find module")
+    result = linters.EslintLinter().run(["a.ts"], ".")
+    assert not result.available
+    assert "eslint" in result.note
+
+
+def test_lint_files_surfaces_the_missing_tool_note(monkeypatch):
+    """End-to-end: the note must reach the caller, since the CLI renders it in the PR."""
+    _stub(monkeypatch, returncode=1, stdout="", stderr="No module named pylint")
+    _findings, notes = linters.lint_files(["svc.py"], ".")
+    assert notes and "pylint" in notes[0]
+
+
+def test_zero_findings_from_a_real_run_is_still_available(monkeypatch):
+    """The guard must not misread a genuine clean run: pylint emits '[]', not ''."""
+    _stub(monkeypatch, returncode=0, stdout="[]")
+    result = linters.PylintLinter().run(["svc.py"], ".")
+    assert result.available
+    assert result.findings == ()
+    assert result.note == ""
