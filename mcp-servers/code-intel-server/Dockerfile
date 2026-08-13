@@ -18,7 +18,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # node + eslint for JS/TS analysis. The engine ships its own flat config, so no
 # dependency tree from an analyzed project is ever installed.
-RUN apt-get update \n    && apt-get install -y --no-install-recommends nodejs npm \n    && npm install -g eslint@9 \n    && apt-get clean \n    && rm -rf /var/lib/apt/lists/*
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends nodejs npm \
+    && npm install -g eslint@9 \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY mcp-servers/code-intel-server/ .
 
