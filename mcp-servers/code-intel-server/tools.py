@@ -56,3 +56,20 @@ def run_analyze_diff(diff: str, query: str = "review changed code") -> str:
         return f"[analyze_diff] error: {exc}"
     record("analyze_diff", params, "ok")
     return _report(findings)
+
+
+def run_get_refactor_suggestion(path: str, symbol: str = "") -> str:
+    """Resolve+guard the path, ask the engine for refactor opportunities, audit."""
+    params = {"path": path, "symbol": symbol}
+    try:
+        target = config.resolve_repo_path_file(path)
+    except ValueError as exc:
+        record("get_refactor_suggestion", params, "error")
+        return f"[get_refactor_suggestion] error: {exc}"
+    try:
+        findings = code_intel.get_refactor_suggestion(str(target), symbol or None)
+    except Exception as exc:
+        record("get_refactor_suggestion", params, "error")
+        return f"[get_refactor_suggestion] error: {exc}"
+    record("get_refactor_suggestion", params, "ok")
+    return _report(findings)

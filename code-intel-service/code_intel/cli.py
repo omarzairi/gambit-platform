@@ -14,7 +14,7 @@ import sys
 
 from . import config as engine_config
 from . import suppress
-from .analysis import LLMAnalyzer, analyze_diff, chunks_from_diff
+from .analysis import LLMAnalyzer, analyze_diff_detailed, chunks_from_diff
 from .models import Severity
 
 MARKER = "<!-- gambit-code-intel-review -->"
@@ -95,6 +95,9 @@ def _comment_body(finding) -> str:
     body = f"**{finding.severity.value} · {finding.category.value}** — {finding.explanation}"
     if finding.suggested_fix:
         body += f"\n\n*Suggested:* {finding.suggested_fix}"
+    if finding.suggested_patch:
+        # Fenced, never inline: a raw diff inline renders as broken markdown.
+        body += "\n\n```diff\n" + finding.suggested_patch.rstrip("\n") + "\n```"
     return body
 
 
@@ -112,7 +115,7 @@ def _bullet(finding) -> str:
     )
 
 
-def _summary(kept, dropped, blockers, llm_findings, llm_note) -> str:
+def _summary(kept, dropped, blockers, llm_findings, llm_note, lint_notes=()) -> str:
     lines = [MARKER, "", "## Code-intel review", ""]
     if kept:
         counts = {}
@@ -137,6 +140,11 @@ def _summary(kept, dropped, blockers, llm_findings, llm_note) -> str:
         lines.extend(_bullet(f) for f in _sorted(llm_findings))
     if llm_note:
         lines += ["", f"<sub>{llm_note}</sub>"]
+    if lint_notes:
+        # Surfaced, never silent: a gate that quietly stopped linting would report
+        # green while enforcing less than it appears to.
+        lines += ["", "### Analyzer availability", ""]
+        lines.extend(f"- {note}" for note in lint_notes)
     return "\n".join(lines)
 
 
@@ -161,6 +169,11 @@ def _build_parser() -> argparse.ArgumentParser:
     review = sub.add_parser("review", help="Analyze a unified diff and emit a report.")
     review.add_argument("--diff-file", required=True, help="Unified diff path, or - for stdin.")
     review.add_argument("--ignore-file", default=suppress.DEFAULT_IGNORE_FILE)
+    review.add_argument(
+        "--repo-root",
+        default=None,
+        help="Repo root for linters. Without it, only the offline heuristics run.",
+    )
     review.add_argument("--block-on", default=DEFAULT_BLOCK_ON)
     review.add_argument(
         "--format", dest="fmt", choices=("json", "github-review", "text"), default="text"
@@ -178,7 +191,7 @@ def main(argv=None) -> int:
     block_on = _parse_block_on(args.block_on)
     diff = _read_diff(args.diff_file)
 
-    findings = analyze_diff(diff)
+    findings, lint_notes = analyze_diff_detailed(diff, repo_root=args.repo_root)
     kept, dropped = suppress.apply(findings, suppress.load(args.ignore_file), _line_lookup(diff))
     blockers = suppress.blocking(kept, block_on)
 
@@ -186,7 +199,7 @@ def main(argv=None) -> int:
     if args.advisory_llm:
         llm_findings, llm_note = _llm_advisory(diff)
 
-    summary = _summary(kept, dropped, blockers, llm_findings, llm_note)
+    summary = _summary(kept, dropped, blockers, llm_findings, llm_note, lint_notes)
 
     if args.fmt == "github-review":
         print(json.dumps(

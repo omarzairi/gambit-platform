@@ -50,6 +50,7 @@ jobs:
           rc=0
           python -m code_intel review \
             --diff-file pr.patch \
+            --repo-root . \
             --ignore-file cicd/security/.code-intelignore \
             --block-on high,critical \
             --format github-review $advisory > payload.json || rc=$?

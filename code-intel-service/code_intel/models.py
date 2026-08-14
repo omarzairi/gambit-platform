@@ -36,6 +36,16 @@ class Finding:
     category: Category
     explanation: str
     suggested_fix: str | None = None
+    # A unified diff, when the producing source can emit one. Kept separate from
+    # suggested_fix (prose) because the heuristics produce useful sentences and no
+    # patch, while a linter may produce a patch and a terse message — one field
+    # cannot carry both without losing information.
+    suggested_patch: str | None = None
+    # Which producer emitted this: "heuristic" | "pylint" | "eslint" | "llm".
+    # tests/test_pipeline_invariant.py branches on this: its re-scan assertion is
+    # only valid for heuristic findings, since re-scanning a line with our regexes
+    # cannot reproduce Pylint's no-member.
+    source: str = "heuristic"
 
     def to_dict(self) -> dict:
         return {
@@ -45,4 +55,6 @@ class Finding:
             "category": self.category.value,
             "explanation": self.explanation,
             "suggested_fix": self.suggested_fix,
+            "suggested_patch": self.suggested_patch,
+            "source": self.source,
         }

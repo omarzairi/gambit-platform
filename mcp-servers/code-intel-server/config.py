@@ -40,3 +40,15 @@ def resolve_repo_path(path: str) -> Path:
     if not candidate.is_dir():
         raise ValueError(f"not a directory: {candidate}")
     return candidate
+
+
+def resolve_repo_path_file(path: str) -> Path:
+    """Like resolve_repo_path but for a FILE inside the allowed base."""
+    base = TARGET_REPO_DIR.resolve()
+    raw = Path(path)
+    candidate = raw.resolve() if raw.is_absolute() else (base / raw).resolve()
+    if candidate != base and base not in candidate.parents:
+        raise ValueError(f"path {path!r} escapes allowed base {base}")
+    if not candidate.is_file():
+        raise ValueError(f"not a file: {candidate}")
+    return candidate

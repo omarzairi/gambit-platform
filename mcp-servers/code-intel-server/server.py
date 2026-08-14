@@ -37,3 +37,14 @@ def analyze_diff(diff: str, query: str = "review changed code") -> str:
 
 if __name__ == "__main__":
     mcp.run(transport="streamable-http")
+
+
+@mcp.tool()
+def get_refactor_suggestion(path: str, symbol: str = "") -> str:
+    """Suggest refactors for one file, optionally narrowed to a symbol.
+
+    `path` is resolved relative to TARGET_REPO_DIR and rejected if it escapes it.
+    Read-only. Offline this returns Pylint refactor-category findings; with
+    CODE_INTEL_ANALYZER=llm it adds model prose and a unified diff.
+    """
+    return tools.run_get_refactor_suggestion(path, symbol)
