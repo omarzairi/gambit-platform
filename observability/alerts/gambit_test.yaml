@@ -1,0 +1,64 @@
+# promtool test rules observability/alerts/gambit_test.yaml
+rule_files:
+  - gambit.yml
+
+evaluation_interval: 15s
+
+tests:
+  - name: a down agent fires after one minute, not before
+    interval: 15s
+    input_series:
+      - series: 'up{job="agent-core"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: AgentCoreDown
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: AgentCoreDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: agent-core}
+            exp_annotations:
+              summary: Agent Core has not answered a scrape for 1 minute.
+
+  - name: sustained failures fire the error-rate alert
+    interval: 15s
+    input_series:
+      - series: 'gambit_agent_turns_total{endpoint="chat",outcome="error"}'
+        values: "0+1x60"
+      - series: 'gambit_agent_turns_total{endpoint="chat",outcome="complete"}'
+        values: "0+1x60"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AgentHighErrorRate
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: More than 20% of agent turns failed over the last 5 minutes.
+
+  - name: one failure on an idle system stays quiet
+    interval: 15s
+    input_series:
+      - series: 'gambit_agent_turns_total{endpoint="chat",outcome="error"}'
+        values: "0x20 1x40"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: AgentHighErrorRate
+        exp_alerts: []
+
+  - name: slow turns fire
+    interval: 15s
+    input_series:
+      - series: 'gambit_agent_turn_duration_seconds_bucket{endpoint="chat",le="120"}'
+        values: "0x120"
+      - series: 'gambit_agent_turn_duration_seconds_bucket{endpoint="chat",le="300"}'
+        values: "0+1x120"
+      - series: 'gambit_agent_turn_duration_seconds_bucket{endpoint="chat",le="+Inf"}'
+        values: "0+1x120"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: AgentSlowTurns
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: The 95th percentile agent turn takes longer than 2 minutes.

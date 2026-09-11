@@ -22,6 +22,7 @@ LLM_MODEL = os.getenv("LLM_MODEL", "claude-sonnet-4-6")
 MCP_INFRA_URL = os.getenv("MCP_INFRA_URL", "http://localhost:8000/mcp")
 CICD_MCP_URL = os.getenv("CICD_MCP_URL", "http://localhost:8001/mcp")
 CODE_INTEL_MCP_URL = os.getenv("CODE_INTEL_MCP_URL", "http://localhost:8002/mcp")
+OBSERVABILITY_MCP_URL = os.getenv("OBSERVABILITY_MCP_URL", "http://localhost:8003/mcp")
 
 # --- API server ---
 AGENT_HOST = os.getenv("AGENT_HOST", "0.0.0.0")

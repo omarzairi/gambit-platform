@@ -1,0 +1,33 @@
+groups:
+  - name: gambit-agent
+    rules:
+      - alert: AgentCoreDown
+        expr: up{job="agent-core"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Agent Core has not answered a scrape for 1 minute.
+
+      - alert: AgentHighErrorRate
+        # The volume floor stops one failed turn on an idle system from alerting.
+        expr: |
+          sum(rate(gambit_agent_turns_total{outcome="error"}[5m]))
+            / sum(rate(gambit_agent_turns_total[5m])) > 0.2
+          and sum(increase(gambit_agent_turns_total[5m])) >= 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 20% of agent turns failed over the last 5 minutes.
+
+      - alert: AgentSlowTurns
+        # Plans and applies legitimately take minutes, hence the high threshold.
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(gambit_agent_turn_duration_seconds_bucket[10m]))) > 120
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: The 95th percentile agent turn takes longer than 2 minutes.
