@@ -129,3 +129,13 @@ jobs:
       - name: Build Code-Intel MCP Server image
         # Repo-root context: the image needs code-intel-service/ as well.
         run: docker build -f mcp-servers/code-intel-server/Dockerfile -t gambit-code-intel-server .
+
+      - name: Check that every image can load its app
+        # A build passes even when a dependency update breaks the import.
+        run: |
+          set -e
+          for name in infra cicd code-intel observability; do
+            echo "== $name-server =="
+            docker run --rm "gambit-$name-server" python -c "import server"
+          done
+          docker run --rm gambit-agent-core python -c "import api.app"
