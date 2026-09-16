@@ -92,6 +92,9 @@ class PylintLinter:
         argv = [
             sys.executable, "-m", "pylint",
             "--output-format=json", "--score=n", "--persistent=no",
+            # The analyzed project's dependencies are not installed here, so every
+            # third-party import would be reported as a high-severity error.
+            "--disable=import-error",
         ]
         argv.extend(files)
         try:
