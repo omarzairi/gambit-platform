@@ -5,6 +5,7 @@ Endpoints:
 - POST /confirm  {thread_id, decision}  -> resumes a paused graph (HITL gate).
 - GET  /health
 - GET  /metrics  Prometheus exposition.
+- GET  /         Chat UI (static files in api/static).
 
 The human-in-the-loop gate means a single logical turn can span two HTTP calls:
 `/chat` may return `status="awaiting_confirmation"`; the caller then POSTs
@@ -16,11 +17,14 @@ from __future__ import annotations
 import asyncio
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import config
 import metrics
 from fastapi import FastAPI, HTTPException, Response
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from graph.build import build_graph
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
@@ -46,7 +50,10 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Gambit Agent Core", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Gambit Agent Core", version="1.0.0", lifespan=lifespan)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 async def _get_graph(app: FastAPI):
@@ -115,6 +122,11 @@ async def _turn(endpoint: str, inputs, thread_id: str) -> dict[str, Any]:
 @app.get("/metrics")
 async def prometheus_metrics():
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+@app.get("/", include_in_schema=False)
+async def index():
+    return FileResponse(STATIC_DIR / "index.html")
 
 
 @app.get("/health")
