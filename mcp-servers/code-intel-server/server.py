@@ -1,6 +1,6 @@
 """Gambit Code-Intel MCP server.
 
-Exposes the RAG code-analysis engine as two audited MCP tools over
+Exposes the RAG code-analysis engine as three audited MCP tools over
 streamable-HTTP. Tool logic lives in tools.py (import-safe without the `mcp`
 runtime); this module only binds it to FastMCP. The agent only ever calls these
 tools, each logged to ``audit.log``.
@@ -35,10 +35,6 @@ def analyze_diff(diff: str, query: str = "review changed code") -> str:
     return tools.run_analyze_diff(diff, query)
 
 
-if __name__ == "__main__":
-    mcp.run(transport="streamable-http")
-
-
 @mcp.tool()
 def get_refactor_suggestion(path: str, symbol: str = "") -> str:
     """Suggest refactors for one file, optionally narrowed to a symbol.
@@ -48,3 +44,7 @@ def get_refactor_suggestion(path: str, symbol: str = "") -> str:
     CODE_INTEL_ANALYZER=llm it adds model prose and a unified diff.
     """
     return tools.run_get_refactor_suggestion(path, symbol)
+
+
+if __name__ == "__main__":
+    mcp.run(transport="streamable-http")
