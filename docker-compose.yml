@@ -1,4 +1,4 @@
-# Local development stack for Gambit (Phase 1).
+# Local development stack for Gambit.
 #
 #   cp .env.example .env   # then set ANTHROPIC_API_KEY
 #   docker compose up --build
@@ -10,7 +10,7 @@ services:
   infra-server:
     build: ./mcp-servers/infra-server
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     env_file:
       - .env
     volumes:
@@ -20,7 +20,7 @@ services:
   cicd-server:
     build: ./mcp-servers/cicd-server
     ports:
-      - "8001:8001"
+      - "127.0.0.1:8001:8001"
     env_file:
       - .env
     volumes:
@@ -32,7 +32,7 @@ services:
       context: .
       dockerfile: mcp-servers/code-intel-server/Dockerfile
     ports:
-      - "8002:8002"
+      - "127.0.0.1:8002:8002"
     env_file:
       - .env
     environment:
@@ -41,10 +41,19 @@ services:
       - .:/workspace:ro           # the repo under review, read-only
       - code-intel-audit:/data    # own audit log
 
+  observability-server:
+    build: ./mcp-servers/observability-server
+    ports:
+      - "127.0.0.1:8003:8003"
+    environment:
+      PROMETHEUS_URL: http://prometheus:9090
+    volumes:
+      - observability-audit:/data   # own audit log
+
   agent-core:
     build: ./agent-core
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     env_file:
       - .env
     environment:
@@ -52,11 +61,42 @@ services:
       # compose network (service name), not localhost.
       MCP_INFRA_URL: http://infra-server:8000/mcp
       CICD_MCP_URL: http://cicd-server:8001/mcp
+      CODE_INTEL_MCP_URL: http://code-intel-server:8002/mcp
+      OBSERVABILITY_MCP_URL: http://observability-server:8003/mcp
     depends_on:
       - infra-server
       - cicd-server
+      - code-intel-server
+      - observability-server
+
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/alerts/gambit.yml:/etc/prometheus/alerts/gambit.yml:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      # Local, view-only access. Dashboards are edited as code, not in the UI.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
 
 volumes:
+  observability-audit:
+  prometheus-data:
   infra-audit:
   cicd-audit:
   code-intel-audit:

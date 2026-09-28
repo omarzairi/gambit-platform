@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -78,6 +79,15 @@ def _first_line(*candidates) -> str:
     return "no output"
 
 
+def _import_root(path: str, root) -> str:
+    """The directory `path`'s top-level imports resolve from: its nearest
+    ancestor that is not itself a package."""
+    parent = Path(path).parent
+    while parent != parent.parent and (Path(root) / parent / "__init__.py").is_file():
+        parent = parent.parent
+    return parent.as_posix()
+
+
 class PylintLinter:
     """Pylint over .py files, emitting JSON."""
 
@@ -87,15 +97,35 @@ class PylintLinter:
         return path.endswith(PY_EXTENSIONS)
 
     def run(self, files: list, root) -> LinterResult:
-        if not files:
-            return LinterResult((), True)
+        """Lint each import root in its own process.
+
+        One pylint process caches modules by name, so in a monorepo where several
+        components have a config.py, all but one are checked against the wrong
+        file and report members that exist as missing.
+        """
+        groups: dict = {}
+        for path in files:
+            groups.setdefault(_import_root(path, root), []).append(path)
+        deadline = time.monotonic() + TIMEOUT_SECONDS
+        findings: list = []
+        for group in groups.values():
+            result = self._run_group(group, root, max(1.0, deadline - time.monotonic()))
+            findings.extend(result.findings)
+            if not result.available:
+                return LinterResult(tuple(findings), False, result.note)
+        return LinterResult(tuple(findings), True)
+
+    def _run_group(self, files: list, root, timeout: float) -> LinterResult:
         argv = [
             sys.executable, "-m", "pylint",
             "--output-format=json", "--score=n", "--persistent=no",
+            # The analyzed project's dependencies are not installed here, so every
+            # third-party import would be reported as a high-severity error.
+            "--disable=import-error",
         ]
         argv.extend(files)
         try:
-            _rc, stdout, stderr = _run_process(argv, root, TIMEOUT_SECONDS)
+            _rc, stdout, stderr = _run_process(argv, root, timeout)
         except subprocess.TimeoutExpired:
             return LinterResult((), False, f"pylint timed out after {TIMEOUT_SECONDS}s")
         except OSError as exc:

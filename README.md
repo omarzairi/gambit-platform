@@ -1,79 +1,136 @@
-# Gambit — AI-Native Multi-Cloud DevOps Platform
+# Gambit
 
-> One AI agent, exposed over MCP, that provisions infrastructure, ships code safely, ships models
-> safely, and heals what breaks — with observability and security baked in.
+[![CI](https://github.com/omarzairi/gambit-platform/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/omarzairi/gambit-platform/actions/workflows/ci.yml)
+[![Security](https://github.com/omarzairi/gambit-platform/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/omarzairi/gambit-platform/actions/workflows/security.yml)
 
-Gambit is an AI-native internal developer platform: you talk to it (chat / CLI / API), and it drives
-multi-cloud infrastructure via Terraform, operates a hardened CI/CD + MLOps pipeline, reviews code
-with RAG, and self-heals its own deployments. The full vision lives in
-[`PROJECT_VISION.md`](PROJECT_VISION.md).
+**An AI DevOps agent that can plan and change cloud infrastructure, but can't touch it without your approval.**
 
-**Core safety principle:** the LLM agent never holds raw cloud credentials or shell access. It only
-speaks **MCP tool calls** to purpose-built servers that wrap a narrow, auditable set of operations.
+You chat with Gambit. It runs Terraform plans, drives GitHub Actions, reviews code and checks
+platform health. The model never gets a shell or cloud credentials: it can only call a small set of
+audited [MCP](https://modelcontextprotocol.io) tools, and `terraform apply` and `destroy` pause until
+a human says yes.
 
----
+![Gambit asking for approval before a destructive Terraform action](docs/images/approval.png)
 
-## Status — Phase 1 (Foundations)
+*The chat UI, showing a real `terraform plan` of a demo configuration with placeholder resources.*
 
-Implemented in this phase (vision §10):
+## What it does
 
-- **Terraform modules** for Azure networking + AKS + IAM (`infra/`), with a `dev` environment and a
-  remote-state backend template.
-- **MCP Infra server** (`mcp-servers/infra-server/`) wrapping `terraform plan/apply/destroy/state show`,
-  with every tool call written to `audit.log`.
-- **Agent Core** (`agent-core/`) — a LangGraph + FastAPI service that chats, calls the MCP server,
-  and **requires human confirmation before any `apply`/`destroy`** (a LangGraph `interrupt` node).
-- **CI skeleton** (`.github/workflows/ci.yml`) — build + test only (no security scans yet).
-- **`docker-compose.yml`** — spins up the Agent Core + Infra MCP server locally for development.
+| Ask | What happens |
+|-----|--------------|
+| "Plan the dev environment" | Runs `terraform plan` for an Azure VNet, AKS and IAM, and explains the result |
+| "Apply it" | Stops, shows you the plan, and runs only if you approve |
+| "Is this codebase secure?" | Scans the repo and combines the findings with the latest CI security results |
+| "How did the last pipeline run go?" | Reads the run and its jobs from GitHub Actions |
+| "Are any alerts firing?" | Queries Prometheus for active and recent alerts |
 
-Later phases (CI/CD & security, Code Intelligence, MLOps, Observability & auto-remediation,
-multi-cloud, frontend) are scaffolded as placeholders. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+## How it works
 
----
-
-## Repository layout (see `PROJECT_VISION.md` §8)
-
-```
-agent-core/            LangGraph orchestrator + chat API (FastAPI)
-mcp-servers/           MCP tool servers (infra-server is live; others are placeholders)
-infra/                 Terraform modules + environments + helm
-cicd/                  CI/CD assets (runnable workflow is at .github/workflows/)
-code-intel-service/    RAG code analysis (Phase 3)
-mlops/                 MLOps pipelines (Phase 4)
-observability/         Dashboards, alerts, auto-remediation (Phase 4-5)
-frontend/              Chat UI (Phase 5)
-docs/                  ARCHITECTURE.md, SECURITY.md, DEMO_SCRIPT.md
+```mermaid
+flowchart TD
+    U["You: chat UI or HTTP API"] --> A["Agent Core<br/>LangGraph + FastAPI"]
+    A -->|apply / destroy| G{"Human gate"}
+    G -->|approved| I
+    G -->|denied| A
+    A -->|plan, state| I["infra-server"] --> TF["Terraform → Azure"]
+    A --> C["cicd-server"] --> GH["GitHub Actions"]
+    A --> R["code-intel-server"] --> E["Code analysis engine"]
+    A --> O["observability-server"] --> P["Prometheus"]
+    P -->|scrapes /metrics| A
+    P --> GF["Grafana"]
 ```
 
----
+Each server wraps one narrow set of operations and writes every call to its own audit log.
 
-## Quickstart (local dev)
+| Component | Tools |
+|-----------|-------|
+| [`infra-server`](mcp-servers/infra-server) | `terraform_plan`, `terraform_state_show`, `terraform_apply` 🔒, `terraform_destroy` 🔒 |
+| [`cicd-server`](mcp-servers/cicd-server) | `trigger_pipeline`, `get_pipeline_status`, `get_scan_report` |
+| [`code-intel-server`](mcp-servers/code-intel-server) | `analyze_repo`, `analyze_diff`, `get_refactor_suggestion` |
+| [`observability-server`](mcp-servers/observability-server) | `query_metrics`, `get_alerts`, `get_alert_history` |
+
+🔒 needs human approval
+
+## Quickstart
+
+You need Docker and an [Anthropic API key](https://console.anthropic.com/).
 
 ```bash
-cp .env.example .env          # fill in ANTHROPIC_API_KEY (Azure creds only needed for real applies)
-docker compose up --build     # starts infra-server (:8000) and agent-core (:8080)
+git clone https://github.com/omarzairi/gambit-platform.git
+cd gambit-platform
+cp .env.example .env        # set ANTHROPIC_API_KEY
+docker compose up --build
+```
 
-# health checks
-curl localhost:8000/health    # (MCP server exposes /mcp; see agent-core for chat)
-curl localhost:8080/health
+| Service | URL |
+|---------|-----|
+| Chat | <http://localhost:8080> |
+| Grafana dashboard | <http://localhost:3000/d/gambit-agent> |
+| Prometheus | <http://localhost:9090> |
 
-# chat: ask the agent to plan an environment
+Code review and health checks work straight away. Two features need credentials in `.env`:
+
+- **Pipelines:** `GITHUB_TOKEN` and `GITHUB_REPO`
+- **Terraform plan and apply:** the `ARM_*` Azure variables
+
+A real apply creates billable Azure resources. Ask Gambit to destroy the environment when you're done.
+
+You can also use the API directly:
+
+```bash
 curl -s localhost:8080/chat -H 'content-type: application/json' \
-  -d '{"thread_id":"demo","message":"Plan a dev AKS cluster."}'
+  -d '{"thread_id":"demo","message":"Plan and apply the dev environment"}'
+# {"status":"awaiting_confirmation", "interrupt":{"actions":[...],"plan":"..."}}
 
-# when the agent wants to apply, /chat returns status "awaiting_confirmation"; confirm with:
 curl -s localhost:8080/confirm -H 'content-type: application/json' \
   -d '{"thread_id":"demo","decision":"yes"}'
 ```
 
-Local chat and `terraform validate` need no cloud account; a real `terraform apply` needs the
-`ARM_*` Azure credentials in `.env`.
+## Engineering highlights
 
----
+- **The approval gate is part of the graph, not the prompt.** `apply` and `destroy` can only reach the
+  tool executor through a LangGraph interrupt. [Tests](agent-core/tests/test_gate.py) run the compiled
+  graph and check that nothing executes before approval, or after a denial.
+- **The project reviews its own pull requests.** The code analysis engine runs on every PR, comments
+  inline and blocks on high-severity findings. The blocking check is deterministic and works offline;
+  the LLM pass only advises.
+- **Security checks block merges.** Gitleaks, Semgrep and Trivy (dependencies, Terraform and images)
+  run on every push. GitHub Actions are pinned to commit SHAs and containers run as non-root.
+- **Alert rules have unit tests.** CI runs `promtool test rules`, including a case that checks one
+  failure on an idle system stays quiet.
+
+## Project status
+
+| Area | Status |
+|------|--------|
+| Agent, approval gate, chat UI | ✅ Working |
+| Terraform for Azure (network, AKS, IAM) | ✅ Validated and scanned in CI |
+| CI/CD control and security gates | ✅ Working |
+| Code review engine (Python, JavaScript, TypeScript) | ✅ Working |
+| Metrics, alerts, dashboard | ✅ Working in the local stack |
+| Image signing and push to Azure Container Registry | 🟡 In the pipeline, off until registry secrets are set |
+| MLOps pipeline, Airflow, auto-remediation | ⬜ Planned |
+| ArgoCD and Kyverno deploys, AWS and GCP modules | ⬜ Planned |
+
+**Known limits:** the API has no authentication, so compose publishes it on localhost only. Chat
+state is kept in memory and is lost on restart.
+
+## Development
+
+Each component has its own tests, which need no cloud account, API key or network:
+
+```bash
+cd agent-core            # or any directory under mcp-servers/, or code-intel-service
+pip install -r requirements.txt
+pytest
+```
+
+`code-intel-server` also needs the engine: `pip install -e ../../code-intel-service`.
+Lint everything from the root with `ruff check .`. CI uses Python 3.12.
 
 ## Documentation
 
-- [`PROJECT_VISION.md`](PROJECT_VISION.md) — full scope, architecture, and roadmap.
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — what Phase 1 built and how it fits together.
-- [`docs/SECURITY.md`](docs/SECURITY.md) — security model.
-- [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) — demo journeys / acceptance tests.
+- [Architecture](docs/ARCHITECTURE.md): components, request flow and design decisions
+- [Security model](docs/SECURITY.md): what is enforced, and what isn't yet
+- [Demo script](docs/DEMO_SCRIPT.md): a 10-minute walkthrough
+- [Project vision](PROJECT_VISION.md): the full long-term plan

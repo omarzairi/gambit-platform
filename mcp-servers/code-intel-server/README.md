@@ -1,12 +1,14 @@
 # MCP Server — Code Intelligence
 
-Exposes the `code_intel` RAG engine as two audited MCP tools over streamable-HTTP.
+Exposes the `code_intel` RAG engine as three audited MCP tools over streamable-HTTP.
 Port **8002**. Phase 3 of the Gambit roadmap.
 
 ## Tools
 - `analyze_repo(path=".", query="general code review", top_k=20)` — path-guarded to
   `TARGET_REPO_DIR`; returns a JSON report (`summary` + `findings[]`).
 - `analyze_diff(diff, query="review changed code")` — scans added lines of a unified diff.
+- `get_refactor_suggestion(path, symbol="")` — refactor findings for one file; adds model
+  prose and a unified diff when `CODE_INTEL_ANALYZER=llm`.
 
 Every call is appended to `audit.log` (who/what/when/params/result).
 

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gambit</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>Gambit</h1>
+  <p id="status" role="status">Checking…</p>
+  <button id="reset" type="button">New chat</button>
+</header>
+
+<main id="log" aria-live="polite">
+  <section id="intro">
+    <h2>What should we run?</h2>
+    <p>Gambit plans first. Anything that changes or destroys infrastructure waits for your approval.</p>
+    <ul id="starters">
+      <li><button type="button">Plan the dev environment</button></li>
+      <li><button type="button">Is this codebase secure?</button></li>
+      <li><button type="button">How did the last pipeline run go?</button></li>
+      <li><button type="button">Are any alerts firing?</button></li>
+    </ul>
+  </section>
+</main>
+
+<form id="composer">
+  <label for="message" class="sr-only">Message</label>
+  <textarea id="message" rows="1" placeholder="Ask Gambit to plan, review or check something" required></textarea>
+  <button type="submit">Send</button>
+</form>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

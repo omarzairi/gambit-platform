@@ -4,6 +4,8 @@ Endpoints:
 - POST /chat     {thread_id, message}   -> runs the graph for a thread.
 - POST /confirm  {thread_id, decision}  -> resumes a paused graph (HITL gate).
 - GET  /health
+- GET  /metrics  Prometheus exposition.
+- GET  /         Chat UI (static files in api/static).
 
 The human-in-the-loop gate means a single logical turn can span two HTTP calls:
 `/chat` may return `status="awaiting_confirmation"`; the caller then POSTs
@@ -13,15 +15,21 @@ the graph's checkpointer (in-memory for Phase 1 — single process).
 from __future__ import annotations
 
 import asyncio
+import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import config
-from fastapi import FastAPI, HTTPException
+import metrics
+from fastapi import FastAPI, HTTPException, Response
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from graph.build import build_graph
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 from mcp_client.client import load_tools
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel
 
 
@@ -42,7 +50,10 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Gambit Agent Core", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Gambit Agent Core", version="1.0.0", lifespan=lifespan)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 async def _get_graph(app: FastAPI):
@@ -55,7 +66,7 @@ async def _get_graph(app: FastAPI):
                 except Exception as exc:  # MCP server unreachable, etc.
                     raise HTTPException(
                         status_code=503,
-                        detail=f"Could not connect to the Infra MCP server: {exc}",
+                        detail=f"Could not connect to the MCP servers: {exc}",
                     ) from exc
                 app.state.graph = build_graph(tools)
     return app.state.graph
@@ -94,6 +105,30 @@ async def _respond(graph, inputs, thread_id: str) -> dict[str, Any]:
     return {"status": "complete", "thread_id": thread_id, "response": _last_ai_text(result)}
 
 
+async def _turn(endpoint: str, inputs, thread_id: str) -> dict[str, Any]:
+    """Run one turn and record its outcome and duration."""
+    started = time.perf_counter()
+    outcome = "error"
+    try:
+        graph = await _get_graph(app)
+        result = await _respond(graph, inputs, thread_id)
+        outcome = result["status"]
+        return result
+    finally:
+        metrics.TURNS.labels(endpoint=endpoint, outcome=outcome).inc()
+        metrics.TURN_SECONDS.labels(endpoint=endpoint).observe(time.perf_counter() - started)
+
+
+@app.get("/metrics")
+async def prometheus_metrics():
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+@app.get("/", include_in_schema=False)
+async def index():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
 @app.get("/health")
 async def health():
     return {"status": "ok"}
@@ -101,14 +136,12 @@ async def health():
 
 @app.post("/chat")
 async def chat(req: ChatRequest):
-    graph = await _get_graph(app)
-    return await _respond(graph, {"messages": [HumanMessage(content=req.message)]}, req.thread_id)
+    return await _turn("chat", {"messages": [HumanMessage(content=req.message)]}, req.thread_id)
 
 
 @app.post("/confirm")
 async def confirm(req: ConfirmRequest):
-    graph = await _get_graph(app)
-    return await _respond(graph, Command(resume=req.decision), req.thread_id)
+    return await _turn("confirm", Command(resume=req.decision), req.thread_id)
 
 
 if __name__ == "__main__":

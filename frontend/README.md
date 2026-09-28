@@ -1,7 +1,6 @@
 # Frontend
 
-> **Status:** Placeholder — planned for Phase 5.
+The chat UI is three static files served by the Agent Core, with no build step:
+[`agent-core/api/static/`](../agent-core/api/static/). Run the stack and open <http://localhost:8080>.
 
-Chat UI + dashboard shell. Recommended starting point: a lightweight React+Vite chat widget calling the Agent Core `/chat` and `/confirm` endpoints; a fuller app is a Phase 5 stretch.
-
-See [`PROJECT_VISION.md`](../PROJECT_VISION.md) for the full architecture and roadmap.
+This directory is reserved for a fuller app (Grafana embeds, chat history), which is not built.

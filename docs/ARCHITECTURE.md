@@ -1,73 +1,36 @@
-# Architecture — Phase 1 (Foundations)
+# Architecture
 
-This document describes what Phase 1 of Gambit actually builds, how the pieces
-fit together, and what comes next. For the full product vision see
-[`PROJECT_VISION.md`](../PROJECT_VISION.md).
+How Gambit is put together today. For the long-term plan see
+[`PROJECT_VISION.md`](../PROJECT_VISION.md); for limits and known gaps see
+[`SECURITY.md`](SECURITY.md).
 
----
+| Module | Status |
+|--------|--------|
+| A: Agent Core | ✅ LangGraph + FastAPI, approval gate, pluggable LLM, chat UI |
+| B: Infrastructure | ✅ Terraform modules (network, AKS, IAM) + infra MCP server |
+| C: CI/CD | ✅ security-gated CI + CI/CD MCP server; GitOps deploy not built |
+| D: Code Intelligence | ✅ analysis engine, linters, PR gate + code-intel MCP server |
+| E: MLOps | ⬜ not built |
+| F: Observability | 🟡 metrics, alerts, dashboard + MCP server; auto-remediation not built |
 
-## What Phase 1 delivers
+## Components
 
-The foundational slice of the platform: **you chat with an agent, it plans and
-provisions Azure infrastructure via Terraform, and it cannot make a destructive
-change without your explicit confirmation.**
-
-| Vision module | Status |
-|---------------|----------------|
-| A — Agent Core | ✅ LangGraph + FastAPI, HITL gate, pluggable LLM |
-| B — Infra Provisioning & Networking | ✅ Terraform modules (network/aks/iam) + Infra MCP server |
-| C — CI/CD | 🟢 security-gated CI + CI/CD MCP server (deploy stage deferred) |
-| D — Code Intelligence | ⬜ placeholder (Phase 3) |
-| E — MLOps | ⬜ placeholder (Phase 4) |
-| F — Observability & Auto-Remediation | ⬜ placeholder (Phase 4–5) |
-
----
-
-## Component diagram
-
-```
-        ┌───────────────────────────┐
-        │   User / Developer        │
-        │   (HTTP: /chat, /confirm) │
-        └─────────────┬─────────────┘
-                      │  JSON over HTTP
-                      ▼
-        ┌───────────────────────────────────────────┐
-        │           AGENT CORE  (:8080)              │
-        │  FastAPI  +  LangGraph state machine       │
-        │                                            │
-        │   agent ──route──┬─ read tools ─► tools ──┐│
-        │      ▲           │                        ││
-        │      │           └─ apply/destroy ─►      ││
-        │      │                 human_gate         ││
-        │      │              (interrupt: needs     ││
-        │      │               human "yes")         ││
-        │      └──────────────◄─────────────────────┘│
-        │  LLM: init_chat_model (anthropic /          │
-        │       claude-sonnet-4-6, pluggable)         │
-        └─────────────────────┬──────────────────────┘
-                              │  MCP tool calls (streamable-HTTP, /mcp)
-                              ▼
-        ┌───────────────────────────────────────────┐
-        │      INFRA MCP SERVER  (:8000)  FastMCP    │
-        │  terraform_plan / apply / destroy /        │
-        │  state_show   →   audit.log (JSON lines)   │
-        └─────────────────────┬──────────────────────┘
-                              │  subprocess: terraform CLI
-                              ▼
-        ┌───────────────────────────────────────────┐
-        │  Terraform: infra/environments/dev         │
-        │  modules: network → aks → iam              │
-        │  provider azurerm (creds from ARM_* env)   │
-        └─────────────────────┬──────────────────────┘
-                              ▼
-                     Azure (RG, VNet/subnet/NSG,
-                     AKS, user-assigned identity)
+```mermaid
+flowchart LR
+    UI["Chat UI / HTTP"] --> A["agent-core :8080"]
+    A -->|MCP| I["infra-server :8000"] --> TF["terraform CLI → Azure"]
+    A -->|MCP| C["cicd-server :8001"] --> GH["GitHub REST API"]
+    A -->|MCP| R["code-intel-server :8002"] --> E["code_intel engine"]
+    A -->|MCP| O["observability-server :8003"] --> P["Prometheus :9090"]
+    P -->|scrape| A
+    G["Grafana :3000"] --> P
 ```
 
-**Core safety principle (vision §4):** the LLM never has cloud credentials or a
-shell. It can only emit MCP tool calls to the Infra server, which wraps a narrow,
-audited set of Terraform operations.
+The agent connects to all four servers over streamable HTTP and builds its graph on the first
+request. If any server is unreachable, that request returns 503 and the next one retries.
+
+**Core safety principle:** the model has no credentials and no shell. It can only emit MCP tool
+calls, and each server wraps a narrow, audited set of operations.
 
 ---
 
@@ -88,12 +51,12 @@ the graph:
    every pending tool call is answered "declined, not executed" and control
    returns to the agent.
 
-State is persisted per `thread_id` by the graph's checkpointer (in-memory in
-Phase 1 — one process; swap in a durable checkpointer for multi-worker/prod).
+State is persisted per `thread_id` by the graph's checkpointer (in-memory,
+one process; swap in a durable checkpointer for multi-worker/prod).
 
 **Guarantee:** `terraform_apply` / `terraform_destroy` can reach the executor
 *only* through `human_gate`. This is enforced by `route_after_agent` and covered
-by unit tests (`agent-core/tests/test_routing.py`).
+by tests (`agent-core/tests/test_routing.py` and `test_gate.py`).
 
 ---
 
@@ -107,8 +70,7 @@ by unit tests (`agent-core/tests/test_routing.py`).
 | `terraform_state_show(environment="dev", address="")` | `state show` / `state list` | read-only |
 
 `apply`/`destroy` use `-auto-approve` because the confirmation gate lives in the
-Agent Core. An MCP-side approval token (defense-in-depth, vision §5.2) is a
-Phase 2 hardening.
+Agent Core. A server-side approval token is not implemented yet.
 
 ### Audit log
 
@@ -133,34 +95,27 @@ This is the "responsible AI agent" evidence trail (vision §9): who/what/when/pa
 - Remote state uses an **Azure Blob Storage backend** (locking via blob lease);
   the user fills in `infra/environments/dev/backend.tf.tmpl` → `backend.tf`
   (gitignored — it names an account).
-- Phase 2 moves secrets into **Azure Key Vault**.
+- Moving secrets into Azure Key Vault is planned, not built.
 
 ---
 
-## Repository layout (this phase)
+## Repository layout
 
 | Path | Role |
 |------|------|
-| `agent-core/` | LangGraph graph (`graph/`), MCP client (`mcp_client/`), FastAPI (`api/`) |
-| `mcp-servers/infra-server/` | FastMCP server wrapping Terraform + audit log |
-| `infra/modules/{network,aks,iam}/` | Reusable Azure Terraform modules |
-| `infra/environments/dev/` | Composes the modules; provider + backend template |
-| `.github/workflows/ci.yml` | build + test CI (authoritative workflow location) |
-| `docker-compose.yml` | local dev stack (agent-core + infra-server) |
+| `agent-core/` | LangGraph graph, MCP client, FastAPI app, chat UI, metrics |
+| `mcp-servers/` | the four MCP servers |
+| `code-intel-service/` | the `code_intel` analysis engine and its CLI |
+| `infra/` | Terraform modules and the `dev` environment |
+| `observability/` | Prometheus config, alert rules, Grafana dashboard |
+| `cicd/security/` | scanner configuration and accepted findings |
+| `.github/workflows/` | CI, security scans, PR code review |
 
-Everything else in the tree is a placeholder for later phases.
-
----
-
-## Running it
-
-See the [root README](../README.md) quickstart. In short: `cp .env.example .env`,
-set `ANTHROPIC_API_KEY`, `docker compose up --build`, then POST to `/chat` and
-`/confirm` on `:8080`.
+Directories whose README says "Placeholder" mark planned work.
 
 ---
 
-## Phase 2 — CI/CD & Security (slice A + B)
+## CI/CD and security
 
 **Security-gated CI.** `security.yml` runs on every push/PR and blocks on high
 severity: Gitleaks (secrets), Semgrep (`--config auto --error`), Trivy `fs`
@@ -171,34 +126,34 @@ lint + coverage.
 
 **CI/CD MCP server** (`mcp-servers/cicd-server/`, :8001) wraps the GitHub Actions
 REST API: `trigger_pipeline`, `get_pipeline_status`, `get_scan_report`. These are
-non-destructive, so the agent calls them without the human gate. The Agent Core
-now connects to both `infra` and `cicd` MCP servers through one client.
+non-destructive, so the agent calls them without the human gate. 
 
-Deferred to a later slice: ArgoCD GitOps + Kyverno (needs live AKS), SonarQube,
+Not built: ArgoCD GitOps + Kyverno (needs live AKS), SonarQube,
 `approve_deploy`, and provisioning ACR.
 
 ---
 
-## What comes next
+## Code intelligence
 
-- **Phase 3 — Code Intelligence:** RAG ingestion + analysis service, wired into
-  CI as a PR-review stage; MCP "Code Intel" server.
-- **Phase 4 — MLOps + Observability:** Airflow + Prometheus/Grafana on AKS, an
-  ML pipeline, model monitoring; MCP "MLOps" + "Observability" servers.
-- **Phase 5 — Auto-remediation, multi-cloud, frontend, polish.**
+`code_intel` splits a repo or diff into chunks, retrieves the relevant ones, analyzes them and returns
+findings with a file, line, severity and optional patch. The default analyzer is a deterministic,
+offline pattern scanner plus Pylint and ESLint. `CODE_INTEL_ANALYZER=llm` adds a model pass.
 
-### Open decisions — recommendations to confirm before Phase 2 (vision §12)
+The same engine gates pull requests (`code-review.yml`). High and critical findings block the merge.
+The model pass there is advisory, so a merge never depends on model output.
 
-1. **LLM provider — decided:** Anthropic `claude-sonnet-4-6`, pluggable via
-   `init_chat_model` (`LLM_PROVIDER`/`LLM_MODEL`).
-2. **MLOps engine (Phase 4) — recommend Azure ML Pipelines** over Kubeflow:
-   managed, far lower ops burden for a solo engineer, faster to demo. Document
-   "Kubeflow-on-AKS" as the portable extension pattern.
-3. **RAG vector store (Phase 3) — recommend pgvector** (Azure Database for
-   PostgreSQL): one datastore, lowest cost, no extra service, first-class
-   LangChain support. (Chroma = local dev only; Weaviate = another service.)
-4. **Frontend (Phase 5) — recommend a lightweight React+Vite chat widget** that
-   calls `/chat` and `/confirm`; defer a full app to protect backend depth.
-5. **Multi-cloud "realness" (vision §12.3) — recommend one working AWS/GCP
-   resource + a documented extension pattern**, rather than fully built-out
-   parallel stacks.
+## Observability
+
+The Agent Core exports turn outcomes, turn duration, requested tool calls and gate decisions at
+`/metrics`. Prometheus evaluates the rules in `observability/alerts/`, which have unit tests. Grafana
+shows the dashboard, and the agent reads the same data through `observability-server`.
+
+## Design decisions
+
+| Decision | Reason |
+|----------|--------|
+| Gate in the graph, not the prompt | A prompt can be talked around; a missing edge cannot |
+| One MCP server per domain | Each has only the operations it needs, and its own audit log |
+| Deterministic PR gate | The same diff always gets the same verdict |
+| In-memory vector store with hashing embeddings | Runs offline with no extra service; pgvector is the planned upgrade |
+| Static chat UI without a build step | Three files, no frontend toolchain to maintain |

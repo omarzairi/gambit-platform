@@ -1,4 +1,4 @@
-mcp>=1.9.0
+mcp>=1.9.0,<2  # 2.x removed FastMCP
 python-dotenv>=1.0.1
 
 # The code_intel engine is NOT listed here on purpose: `-e ../../code-intel-service`
