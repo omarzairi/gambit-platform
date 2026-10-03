@@ -52,9 +52,11 @@ services:
       # compose network (service name), not localhost.
       MCP_INFRA_URL: http://infra-server:8000/mcp
       CICD_MCP_URL: http://cicd-server:8001/mcp
+      CODE_INTEL_MCP_URL: http://code-intel-server:8002/mcp
     depends_on:
       - infra-server
       - cicd-server
+      - code-intel-server
 
 volumes:
   infra-audit:

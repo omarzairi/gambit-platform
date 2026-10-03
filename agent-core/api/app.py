@@ -55,7 +55,7 @@ async def _get_graph(app: FastAPI):
                 except Exception as exc:  # MCP server unreachable, etc.
                     raise HTTPException(
                         status_code=503,
-                        detail=f"Could not connect to the Infra MCP server: {exc}",
+                        detail=f"Could not connect to the MCP servers: {exc}",
                     ) from exc
                 app.state.graph = build_graph(tools)
     return app.state.graph
