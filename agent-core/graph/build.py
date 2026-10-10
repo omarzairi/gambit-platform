@@ -28,6 +28,8 @@ from langgraph.types import Command, interrupt
 
 from graph.state import AgentState
 
+DECLINED = "User declined this action. It was NOT executed."
+
 DESTRUCTIVE_TOOLS = {"terraform_apply", "terraform_destroy"}
 
 SYSTEM_PROMPT = (
@@ -138,7 +140,7 @@ def build_graph(tools, checkpointer=None):
         # hand control back to the model. Nothing was executed.
         denials = [
             ToolMessage(
-                content="User declined this action. It was NOT executed.",
+                content=DECLINED,
                 tool_call_id=tc["id"],
                 name=tc["name"],
             )

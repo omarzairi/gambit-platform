@@ -32,6 +32,8 @@ from mcp_client.client import load_tools
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel
 
+from api.steps import turn_steps
+
 
 class ChatRequest(BaseModel):
     thread_id: str
@@ -92,6 +94,7 @@ async def _respond(graph, inputs, thread_id: str) -> dict[str, Any]:
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Agent error: {exc}") from exc
 
+    steps = turn_steps(result.get("messages", []))
     interrupts = result.get("__interrupt__")
     if not interrupts:
         snapshot = await graph.aget_state(cfg)
@@ -100,9 +103,9 @@ async def _respond(graph, inputs, thread_id: str) -> dict[str, Any]:
     if interrupts:
         first = interrupts[0]
         value = getattr(first, "value", first)
-        return {"status": "awaiting_confirmation", "thread_id": thread_id, "interrupt": value}
+        return {"status": "awaiting_confirmation", "thread_id": thread_id, "interrupt": value, "steps": steps}
 
-    return {"status": "complete", "thread_id": thread_id, "response": _last_ai_text(result)}
+    return {"status": "complete", "thread_id": thread_id, "response": _last_ai_text(result), "steps": steps}
 
 
 async def _turn(endpoint: str, inputs, thread_id: str) -> dict[str, Any]:
