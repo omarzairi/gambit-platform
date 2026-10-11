@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 import config
+import metrics
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
@@ -100,10 +101,12 @@ def build_graph(tools, checkpointer=None):
     """Compile the agent graph. `tools` are the MCP tools (LangChain tools)."""
     model = init_chat_model(config.LLM_MODEL, model_provider=config.LLM_PROVIDER)
     model_with_tools = model.bind_tools(tools)
+    tool_names = {t.name for t in tools}
 
     async def agent(state: AgentState):
         messages = [SystemMessage(content=SYSTEM_PROMPT), *state["messages"]]
         response = await model_with_tools.ainvoke(messages)
+        metrics.count_tool_calls(getattr(response, "tool_calls", None) or [], tool_names)
         return {"messages": [response]}
 
     def human_gate(state: AgentState) -> Command:
@@ -122,7 +125,11 @@ def build_graph(tools, checkpointer=None):
             }
         )
 
-        if is_approval(decision):
+        # Runs once per decision: on resume, interrupt() returns instead of pausing.
+        approved = is_approval(decision)
+        metrics.GATE_DECISIONS.labels(decision="approved" if approved else "denied").inc()
+
+        if approved:
             return Command(goto="tools")
 
         # Denied: answer EVERY pending tool call so history stays valid, then
