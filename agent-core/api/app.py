@@ -4,6 +4,7 @@ Endpoints:
 - POST /chat     {thread_id, message}   -> runs the graph for a thread.
 - POST /confirm  {thread_id, decision}  -> resumes a paused graph (HITL gate).
 - GET  /health
+- GET  /servers  Which MCP servers are reachable.
 - GET  /metrics  Prometheus exposition.
 - GET  /         Chat UI (static files in api/static).
 
@@ -32,6 +33,7 @@ from mcp_client.client import load_tools
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel
 
+from api.servers import server_status
 from api.steps import turn_steps
 
 
@@ -120,6 +122,11 @@ async def _turn(endpoint: str, inputs, thread_id: str) -> dict[str, Any]:
     finally:
         metrics.TURNS.labels(endpoint=endpoint, outcome=outcome).inc()
         metrics.TURN_SECONDS.labels(endpoint=endpoint).observe(time.perf_counter() - started)
+
+
+@app.get("/servers")
+async def servers():
+    return await server_status()
 
 
 @app.get("/metrics")
