@@ -81,6 +81,8 @@ jobs:
             skip-files: /usr/local/bin/terraform
           - name: cicd-server
             context: ./mcp-servers/cicd-server
+          - name: observability-server
+            context: ./mcp-servers/observability-server
           - name: code-intel-server
             context: .
             dockerfile: mcp-servers/code-intel-server/Dockerfile
@@ -149,7 +151,7 @@ jobs:
         if: steps.guard.outputs.enabled == 'true'
         run: |
           set -euo pipefail
-          services="agent-core:./agent-core:- infra-server:./mcp-servers/infra-server:- cicd-server:./mcp-servers/cicd-server:- code-intel-server:.:mcp-servers/code-intel-server/Dockerfile"
+          services="agent-core:./agent-core:- infra-server:./mcp-servers/infra-server:- cicd-server:./mcp-servers/cicd-server:- observability-server:./mcp-servers/observability-server:- code-intel-server:.:mcp-servers/code-intel-server/Dockerfile"
           for entry in $services; do
             name="${entry%%:*}"; rest="${entry#*:}"
             ctx="${rest%%:*}"; dockerfile="${rest#*:}"

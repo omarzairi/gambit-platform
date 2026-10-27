@@ -11,4 +11,5 @@ def test_client_connects_to_every_server():
         "infra": config.MCP_INFRA_URL,
         "cicd": config.CICD_MCP_URL,
         "code_intel": config.CODE_INTEL_MCP_URL,
+        "observability": config.OBSERVABILITY_MCP_URL,
     }
