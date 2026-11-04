@@ -67,6 +67,14 @@ jobs:
           pip install -r requirements.txt pytest-cov==7.1.0
           pytest -q --cov=. --cov-report=term-missing
 
+  ui-test:
+    name: UI tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      # Node 22 ships on the runner; the tests have no dependencies.
+      - run: node --test agent-core/ui-tests/*.test.mjs
+
   prometheus-rules:
     name: Prometheus config + alert tests
     runs-on: ubuntu-latest
