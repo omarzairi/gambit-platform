@@ -1,0 +1,30 @@
+:root {
+  --ink: #26111f;
+  --muted: #705d6c;
+  --table: #f3eef6;
+  --card: #fdfcfe;
+  --line: #ddd1e0;
+  --plum: #2b1026;
+  --burgundy: #7a1538;
+  --violet: #5b2a86;
+  --charge: #d81b7f;
+  --add: #1f7a52;
+  --change: #925c00;
+  --destroy: #b3222b;
+  --display: "Bricolage Grotesque", system-ui, sans-serif;
+  --text: "Hanken Grotesk", system-ui, sans-serif;
+  --mono: "Commit Mono", ui-monospace, Consolas, monospace;
+  color-scheme: light;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--table); color: var(--ink); font: 400 16px/1.6 var(--text); }
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.15; letter-spacing: -.02em; text-wrap: balance; }
+button { font: 600 15px/1 var(--text); color: inherit; cursor: pointer; }
+button:disabled { cursor: default; opacity: .5; }
+:focus-visible { outline: 3px solid var(--charge); outline-offset: 2px; }
+.icon { width: 1em; height: 1em; fill: currentColor; flex: none; }
+.logo { width: 20px; height: 20px; object-fit: contain; flex: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
