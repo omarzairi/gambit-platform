@@ -1,0 +1,26 @@
+/* The opening screen: one card per thing Gambit can do, fanned like a hand. */
+.home { display: grid; align-content: center; justify-items: center; min-height: 100%; text-align: center; }
+.home h2 { font-size: clamp(34px, 5vw, 52px); font-weight: 750; }
+.home > p { max-width: 46ch; margin-top: 12px; color: var(--muted); font-size: 17px; }
+
+.hand { display: flex; justify-content: center; margin-top: 46px; padding-bottom: 26px; }
+.play {
+  --turn: calc((var(--i) - 1.5) * 5deg);
+  --drop: calc((var(--i) - 1.5) * (var(--i) - 1.5) * 9px);
+  position: relative; flex: none; display: flex; flex-direction: column;
+  width: 186px; height: 276px; margin: 0 -9px; padding: 9px;
+  border: 0; border-radius: 15px; background: var(--card); text-align: left;
+  box-shadow: 0 0 0 1px #4a1a4022, 0 18px 34px -18px #4a1a4099;
+  transform: translateY(var(--drop)) rotate(var(--turn)); transform-origin: 50% 120%;
+  transition: transform .28s cubic-bezier(.2, .9, .3, 1.2);
+}
+.play:hover:not(:disabled), .play:focus-visible { z-index: 1; transform: translateY(calc(var(--drop) - 22px)) rotate(calc(var(--turn) / 3)); }
+.play .art { flex: 1; min-height: 0; border-radius: 8px; background-size: cover; background-position: center; }
+.play .label { padding: 11px 4px 4px; font: 650 17px/1.2 var(--display); letter-spacing: -.01em; min-height: 58px; }
+.corner { position: absolute; top: 9px; left: 9px; display: grid; justify-items: center; gap: 4px; padding: 7px 7px 6px; border-radius: 8px 0 9px 0; background: var(--card); color: var(--burgundy); font-size: 13px; }
+.play:nth-child(odd) .corner { color: var(--plum); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .play { animation: deal .5s cubic-bezier(.2, .8, .3, 1) backwards; animation-delay: calc(var(--i) * 60ms); }
+  @keyframes deal { from { opacity: 0; transform: translateY(90px) rotate(0); } }
+}
