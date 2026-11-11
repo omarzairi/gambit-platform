@@ -1,0 +1,43 @@
+/* The approval card. While it waits it carries a charge: a lit edge that travels
+   round it. Nothing else in the interface glows. */
+@property --charge-angle { syntax: "<angle>"; inherits: false; initial-value: 40deg; }
+
+.gate { position: relative; border-radius: 20px; padding: 3px; background: var(--line); }
+.gate.charged {
+  background: conic-gradient(from var(--charge-angle), var(--burgundy), var(--charge) 12%, #ff9fd4 18%, var(--charge) 24%, var(--violet) 45%, var(--burgundy) 70%, var(--violet));
+  box-shadow: 0 0 42px -10px #d81b7f80;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gate.charged { animation: charge 5s linear infinite; }
+  @keyframes charge { to { --charge-angle: 400deg; } }
+}
+.gate-body { padding: 24px; border-radius: 17px; background: var(--card); }
+.gate header { display: flex; align-items: center; gap: 14px; }
+.gate header .tile { width: 46px; height: 46px; border-radius: 12px; background: var(--table); }
+.gate header .logo { width: 25px; height: 25px; }
+.gate h2 { font-size: 23px; }
+.gate header p { color: var(--muted); font-size: 15px; }
+
+.counts { display: flex; flex-wrap: wrap; gap: 8px 26px; margin: 20px 0 0; }
+.counts div { display: flex; align-items: baseline; gap: 7px; }
+.counts dt { order: 1; color: var(--muted); }
+.counts dd { margin: 0; font: 700 26px/1 var(--display); }
+.counts .add { color: var(--add); } .counts .change { color: var(--change); } .counts .destroy { color: var(--destroy); }
+.counts .zero { color: #a797a4; }
+
+.gate details { margin-top: 18px; }
+.gate summary { display: flex; align-items: center; gap: 8px; width: fit-content; font-weight: 600; cursor: pointer; list-style: none; }
+.gate summary::-webkit-details-marker { display: none; }
+.gate details[open] summary .icon { transform: rotate(180deg); }
+.plan { max-height: 34vh; margin: 12px 0 0; background: var(--table); }
+.plan .add { color: var(--add); } .plan .change { color: var(--change); } .plan .destroy { color: var(--destroy); }
+.gate .warn { margin-top: 18px; padding: 12px 14px; border-radius: 10px; background: #fff0d9; color: #6b4300; }
+
+.choices { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.choices button { display: flex; align-items: center; gap: 9px; padding: 14px 20px; border-radius: 12px; border: 1px solid var(--line); background: none; }
+.choices button:hover:not(:disabled) { border-color: var(--burgundy); }
+.choices .approve { border-color: var(--burgundy); background: var(--burgundy); color: #fff; }
+.choices .approve:hover:not(:disabled) { background: #921a44; }
+.verdict { display: flex; align-items: center; gap: 9px; margin-top: 20px; font-weight: 650; }
+.verdict.approved .icon { color: var(--add); }
+.verdict.denied .icon, .verdict.failed .icon { color: var(--destroy); }
