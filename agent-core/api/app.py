@@ -16,6 +16,7 @@ the graph's checkpointer (in-memory for Phase 1 — single process).
 from __future__ import annotations
 
 import asyncio
+import mimetypes
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -55,6 +56,13 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Gambit Agent Core", version="1.0.0", lifespan=lifespan)
+
+# Python reads types from the OS. Windows often maps .js to text/plain, and
+# browsers refuse to run modules served that way.
+for _type, _suffix in (
+    ("text/javascript", ".js"), ("image/webp", ".webp"), ("font/woff2", ".woff2"),
+):
+    mimetypes.add_type(_type, _suffix)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
