@@ -3,36 +3,44 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2b1026">
 <title>Gambit</title>
-<link rel="icon" href="data:,">
-<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/css/fonts.css">
+<link rel="stylesheet" href="/static/css/base.css">
+<link rel="stylesheet" href="/static/css/shell.css">
+<link rel="stylesheet" href="/static/css/hand.css">
+<link rel="stylesheet" href="/static/css/chat.css">
+<link rel="stylesheet" href="/static/css/gate.css">
+<link rel="stylesheet" href="/static/css/responsive.css">
 </head>
 <body>
-<header>
-  <h1>Gambit</h1>
-  <p id="status" role="status">Checking…</p>
-  <button id="reset" type="button">New chat</button>
-</header>
-
-<main id="log" aria-live="polite">
-  <section id="intro">
-    <h2>What should we run?</h2>
-    <p>Gambit plans first. Anything that changes or destroys infrastructure waits for your approval.</p>
-    <ul id="starters">
-      <li><button type="button">Plan the dev environment</button></li>
-      <li><button type="button">Is this codebase secure?</button></li>
-      <li><button type="button">How did the last pipeline run go?</button></li>
-      <li><button type="button">Are any alerts firing?</button></li>
-    </ul>
-  </section>
+<aside class="rail">
+  <div class="brand"><img src="/static/logo.svg" alt=""><h1>Gambit</h1></div>
+  <button id="reset" class="new-chat" type="button" aria-label="New chat"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#plus"/></svg><span>New chat</span></button>
+  <section class="servers"><h2>Connected tools</h2><ul id="servers"></ul></section>
+  <nav class="links" aria-label="Dashboards">
+    <a href="http://localhost:3000/d/gambit-agent" target="_blank" rel="noreferrer"><img class="logo" src="/static/brand/grafana.svg" alt="">Grafana dashboard</a>
+    <a href="http://localhost:9090/alerts" target="_blank" rel="noreferrer"><img class="logo" src="/static/brand/prometheus.svg" alt="">Prometheus alerts</a>
+    <a href="/docs" target="_blank"><img class="logo" src="/static/brand/fastapi.svg" alt="">API reference</a>
+  </nav>
+</aside>
+<main>
+  <div id="log" aria-live="polite">
+    <section id="home" class="home">
+      <h2>Your move</h2>
+      <p>Pick a card or ask for something else. Gambit never changes infrastructure until you approve the plan.</p>
+      <div id="hand" class="hand"></div>
+    </section>
+  </div>
+  <div class="composer">
+    <form id="composer">
+      <label for="message" class="sr-only">Message</label>
+      <textarea id="message" rows="1" placeholder="Plan, review or check something" required></textarea>
+      <button type="submit" aria-label="Send"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#paper-plane"/></svg></button>
+    </form>
+  </div>
 </main>
-
-<form id="composer">
-  <label for="message" class="sr-only">Message</label>
-  <textarea id="message" rows="1" placeholder="Ask Gambit to plan, review or check something" required></textarea>
-  <button type="submit">Send</button>
-</form>
-
-<script src="/static/app.js"></script>
+<script type="module" src="/static/js/app.js"></script>
 </body>
 </html>
