@@ -12,12 +12,16 @@ from pathlib import Path
 
 import pytest
 
-fastmcp = pytest.importorskip("mcp.server.fastmcp", reason="mcp needs Python 3.10+")
+# Skip only when mcp is absent (Python 3.9). An installed but incompatible mcp
+# must fail here, not skip.
+pytest.importorskip("mcp", reason="mcp needs Python 3.10+")
 
 SERVER = Path(__file__).resolve().parents[1] / "server.py"
 
 
 def test_every_tool_is_registered_before_the_server_starts(monkeypatch):
+    from mcp.server import fastmcp
+
     served = []
 
     def fake_run(self, transport):
