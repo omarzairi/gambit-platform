@@ -6,12 +6,15 @@ from kit import (
     BLUE,
     BURGUNDY,
     CHARGE,
+    GREEN,
+    MUTED,
     TEAL,
     VIOLET,
     bar,
     canvas,
     card,
     link,
+    text,
     title,
     zone,
 )
@@ -43,6 +46,26 @@ def architecture() -> str:
     return canvas(1400, 850, *out)
 
 
+def approval() -> str:
+    def step(x, mark, name, lines, color, tag=None):
+        return card(x, 212, 220, 172, mark, name, lines, tag, color)
+    return canvas(
+        1400, 610, title("Nothing changes without a yes", "The gate is an edge in the graph, not a line in the prompt, so the model cannot talk its way past it."),
+        zone(24, 164, 510, 246, "Runs on its own", GREEN), zone(574, 164, 252, 246, "Waits for you", CHARGE, dashed=True),
+        zone(866, 164, 510, 246, "Only after approval", BURGUNDY),
+        step(40, "gambit", "You ask", ("“Set up the dev", "environment”"), VIOLET), step(298, "terraform", "Plan", ("read-only", "shows every change"), VIOLET, "terraform plan"),
+        step(590, "ui:shield", "Human gate", ("graph pauses here", "plan is on screen"), CHARGE, "interrupt"),
+        step(882, "terraform", "Apply", ("real resources", "change now"), BURGUNDY, "terraform apply"), step(1140, "ui:check", "Report", ("what changed,", "logged to audit.log"), GREEN),
+        link([(260, 298), (292, 298)], VIOLET), link([(518, 298), (584, 298)], VIOLET),
+        link([(810, 298), (876, 298)], GREEN), link([(1102, 298), (1134, 298)], BURGUNDY),
+        link([(700, 384), (700, 476)], CHARGE, "Deny", (714, 446)),
+        bar(490, 482, 420, 80, "ui:x", "Nothing runs", "the agent is told no and says so", CHARGE),
+        text(40, 520, "Tested end to end", 17, weight=700, anchor="start"),
+        text(40, 544, "test_gate.py runs the compiled graph and checks", 14.5, MUTED, anchor="start"),
+        text(40, 565, "that nothing executes before a yes or after a no.", 14.5, MUTED, anchor="start"))
+
+
 ALL = {
     "architecture": architecture,
+    "approval-flow": approval,
 }
