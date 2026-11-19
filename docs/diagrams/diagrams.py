@@ -8,6 +8,7 @@ from kit import (
     CHARGE,
     GREEN,
     MUTED,
+    PLUM,
     TEAL,
     VIOLET,
     bar,
@@ -65,7 +66,27 @@ def approval() -> str:
         text(40, 565, "that nothing executes before a yes or after a no.", 14.5, MUTED, anchor="start"))
 
 
+def pipeline() -> str:
+    def job(x, y, mark, name, detail, color):
+        return bar(x, y, 292, 68, mark, name, detail, color)
+    build = [("python", "Python tests", "six components"), ("ui:check", "Lint and UI tests", "Ruff, node --test"),
+             ("terraform", "Terraform", "fmt and validate"), ("prometheus", "Alert rules", "unit tested"), ("docker", "Docker", "build, then load each app")]
+    scan = [("ui:search", "Gitleaks", "secrets in history"), ("ui:shield", "Semgrep", "static analysis"),
+            ("trivy", "Trivy", "dependencies"), ("trivy", "Trivy", "Terraform"), ("trivy", "Trivy and Syft", "images and SBOM")]
+    out = [title("Every push is checked", "Three workflows run in parallel. A high-severity finding in any of them fails the pull request."),
+           bar(40, 346, 230, 78, "github", "Push or PR", "any branch", PLUM),
+           zone(340, 168, 328, 454, "CI", BLUE), zone(704, 168, 328, 454, "Security", BURGUNDY), zone(1068, 168, 292, 232, "Pull requests only", VIOLET),
+           link([(155, 346), (155, 136), (868, 136), (868, 162)], PLUM), link([(155, 346), (155, 136), (1214, 136), (1214, 162)], PLUM),
+           link([(270, 385), (334, 385)], PLUM), link([(1032, 561), (1062, 561)], BURGUNDY),
+           card(1084, 208, 260, 176, "gambit", "Gambit reviews itself", ("inline comments,", "blocks high severity"), "code_intel", VIOLET),
+           zone(1068, 432, 292, 190, "On main, after security", MUTED, dashed=True), card(1084, 470, 260, 136, "azure", "Sign and push", ("Cosign to Azure registry,", "off until secrets are set"), None, BLUE)]
+    out += [job(358, 208 + i * 80, *row, BLUE) for i, row in enumerate(build)]
+    out += [job(722, 208 + i * 80, *row, BURGUNDY) for i, row in enumerate(scan)]
+    return canvas(1400, 652, *out)
+
+
 ALL = {
     "architecture": architecture,
     "approval-flow": approval,
+    "pipeline": pipeline,
 }
