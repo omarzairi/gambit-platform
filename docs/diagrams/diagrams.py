@@ -15,6 +15,7 @@ from kit import (
     canvas,
     card,
     link,
+    pill,
     text,
     title,
     zone,
@@ -85,8 +86,22 @@ def pipeline() -> str:
     return canvas(1400, 652, *out)
 
 
+def review() -> str:
+    def step(x, mark, name, lines, color, tag=None):
+        return card(x, 150, 232, 176, mark, name, lines, tag, color)
+    return canvas(
+        1400, 470, title("How a review works", "The verdict that blocks a merge is deterministic. The model can add advice, but it never decides."),
+        step(40, "github", "Diff or repo", ("from a pull request", "or from chat"), PLUM), step(312, "python", "Split and retrieve", ("by function and class,", "most relevant first"), BLUE, "chunks"),
+        step(584, "eslint", "Analyze", ("Pylint, ESLint and", "security patterns"), VIOLET, "offline"), step(856, "ui:search", "Findings", ("file, line, severity", "and suggested patch"), BURGUNDY, "structured"),
+        step(1128, "ui:shield", "Verdict", ("high or critical", "blocks the merge"), CHARGE, "same every time"),
+        *(link([(x, 238), (x + 34, 238)], c) for x, c in ((272, PLUM), (544, BLUE), (816, VIOLET), (1088, BURGUNDY))),
+        bar(524, 372, 352, 72, "claude", "Claude, optional", "adds advice, never blocks", AMBER), link([(700, 372), (700, 332)], AMBER, dashed=True),
+        pill(1244, 344, "posted on the PR", CHARGE))
+
+
 ALL = {
     "architecture": architecture,
     "approval-flow": approval,
     "pipeline": pipeline,
+    "code-review": review,
 }
