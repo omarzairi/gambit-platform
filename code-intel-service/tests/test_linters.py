@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 
+import pytest
 from code_intel import linters
 from code_intel.models import Category, Severity
 
@@ -249,3 +250,17 @@ def test_zero_findings_from_a_real_run_is_still_available(monkeypatch):
     assert result.available
     assert result.findings == ()
     assert result.note == ""
+
+
+def test_uninstalled_dependencies_are_not_reported(tmp_path):
+    """Runs real pylint: a missing third-party package says nothing about the code."""
+    pytest.importorskip("pylint")
+    (tmp_path / "m.py").write_text(
+        "import not_installed_anywhere\n\nprint(not_installed_anywhere, undefined_name)\n",
+        encoding="utf-8",
+    )
+    result = linters.PylintLinter().run(["m.py"], tmp_path)
+    explanations = " ".join(f.explanation for f in result.findings)
+    assert result.available
+    assert "undefined-variable" in explanations  # real errors still surface
+    assert "import-error" not in explanations
