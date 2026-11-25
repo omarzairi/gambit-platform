@@ -9,11 +9,13 @@ from kit import (
     GREEN,
     MUTED,
     PLUM,
+    STATIC,
     TEAL,
     VIOLET,
     bar,
     canvas,
     card,
+    icon,
     link,
     pill,
     text,
@@ -99,7 +101,23 @@ def review() -> str:
         pill(1244, 344, "posted on the PR", CHARGE))
 
 
+def banner() -> str:
+    marks = ("claude", "langgraph", "mcp", "terraform", "azure", "githubactions", "prometheus", "grafana", "docker")
+    art = "".join(
+        f'<g transform="translate({812 + i * 134} {74 + (i - 1.5) ** 2 * 9}) rotate({(i - 1.5) * 7} 68 220)">'
+        f'<rect width="150" height="222" rx="13" fill="#fdfcfe"/><clipPath id="c{i}"><rect x="8" y="8" width="134" height="206" rx="7"/></clipPath>'
+        f'<image x="8" y="8" width="134" height="206" preserveAspectRatio="xMidYMid slice" clip-path="url(#c{i})" href="{(STATIC / "cards" / name).as_uri()}.webp"/></g>'
+        for i, name in enumerate(("infrastructure", "code-review", "pipelines", "monitoring")))
+    logos = "".join(f'<rect x="{56 + i * 54}" y="262" width="42" height="42" rx="11" fill="#fdfcfe"/>' + icon(m, 65 + i * 54, 271, 24)
+                    for i, m in enumerate(marks))
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="360" viewBox="0 0 1400 360"><rect width="1400" height="360" fill="{PLUM}"/>'
+            + icon("gambit", 50, 46, 66) + text(128, 98, "Gambit", 58, "#fdfcfe", 750, "start", "Bricolage Grotesque")
+            + text(56, 164, "An AI agent that runs your platform.", 28, "#fdfcfe", 600, "start")
+            + text(56, 204, "It plans, reviews and watches. You approve every infrastructure change.", 21, "#d9bfd3", anchor="start") + logos + art + "</svg>")
+
+
 ALL = {
+    "banner": banner,
     "architecture": architecture,
     "approval-flow": approval,
     "pipeline": pipeline,
