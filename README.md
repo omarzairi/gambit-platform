@@ -1,18 +1,27 @@
-# Gambit
+![Gambit: an AI agent that runs your platform. You approve every infrastructure change.](docs/images/banner.png)
 
 [![CI](https://github.com/omarzairi/gambit-platform/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/omarzairi/gambit-platform/actions/workflows/ci.yml)
 [![Security](https://github.com/omarzairi/gambit-platform/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/omarzairi/gambit-platform/actions/workflows/security.yml)
 
-**An AI DevOps agent that can plan and change cloud infrastructure, but can't touch it without your approval.**
-
-You chat with Gambit. It runs Terraform plans, drives GitHub Actions, reviews code and checks
+You chat with Gambit. It runs Terraform plans, drives GitHub Actions, reviews code and watches
 platform health. The model never gets a shell or cloud credentials: it can only call a small set of
-audited [MCP](https://modelcontextprotocol.io) tools, and `terraform apply` and `destroy` pause until
-a human says yes.
+audited [MCP](https://modelcontextprotocol.io) tools, and `terraform apply` and `destroy` wait until
+you say yes.
 
-![Gambit asking for approval before a destructive Terraform action](docs/images/approval.png)
+![Gambit's home screen: four cards for planning, code review, pipelines and alerts](docs/images/ui-home.png)
 
-*The chat UI, showing a real `terraform plan` of a demo configuration with placeholder resources.*
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/ui-approval.png" alt="An approval card: 2 to add, 0 to change, 0 to destroy, with the full plan and Approve or Deny"><br><sub>Every infrastructure change stops here, with the plan on screen</sub></td>
+    <td width="50%"><img src="docs/images/ui-review.png" alt="A security answer listing findings, with the tools that produced it"><br><sub>Answers show which tools they came from</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/grafana.png" alt="Grafana dashboard: turns, latency, tool calls and gate decisions"><br><sub>Turns, latency, tool calls and every approve or deny, in Grafana</sub></td>
+    <td align="center"><img src="docs/images/ui-mobile.png" width="46%" alt="Home screen on a phone"> <img src="docs/images/ui-mobile-approval.png" width="46%" alt="Approval card on a phone"><br><sub>The same flow on a phone-sized screen</sub></td>
+  </tr>
+</table>
+
+<sub>Screenshots use a scripted model and sample data. The Terraform plan is real output from a demo configuration.</sub>
 
 ## What it does
 
@@ -26,19 +35,7 @@ a human says yes.
 
 ## How it works
 
-```mermaid
-flowchart TD
-    U["You: chat UI or HTTP API"] --> A["Agent Core<br/>LangGraph + FastAPI"]
-    A -->|apply / destroy| G{"Human gate"}
-    G -->|approved| I
-    G -->|denied| A
-    A -->|plan, state| I["infra-server"] --> TF["Terraform → Azure"]
-    A --> C["cicd-server"] --> GH["GitHub Actions"]
-    A --> R["code-intel-server"] --> E["Code analysis engine"]
-    A --> O["observability-server"] --> P["Prometheus"]
-    P -->|scrapes /metrics| A
-    P --> GF["Grafana"]
-```
+![Architecture: the chat UI and HTTP API call the Agent Core, which calls four MCP servers, each wrapping one system](docs/images/architecture.png)
 
 Each server wraps one narrow set of operations and writes every call to its own audit log.
 
@@ -50,6 +47,10 @@ Each server wraps one narrow set of operations and writes every call to its own 
 | [`observability-server`](mcp-servers/observability-server) | `query_metrics`, `get_alerts`, `get_alert_history` |
 
 🔒 needs human approval
+
+### Nothing changes without a yes
+
+![Approval flow: ask, plan, human gate, then apply and report; a denial runs nothing](docs/images/approval-flow.png)
 
 ## Quickstart
 
@@ -87,6 +88,8 @@ curl -s localhost:8080/confirm -H 'content-type: application/json' \
 ```
 
 ## Engineering highlights
+
+![Pipeline: every push starts CI and security checks, and pull requests are also reviewed by Gambit](docs/images/pipeline.png)
 
 - **The approval gate is part of the graph, not the prompt.** `apply` and `destroy` can only reach the
   tool executor through a LangGraph interrupt. [Tests](agent-core/tests/test_gate.py) run the compiled
