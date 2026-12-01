@@ -15,16 +15,7 @@ How Gambit is put together today. For the long-term plan see
 
 ## Components
 
-```mermaid
-flowchart LR
-    UI["Chat UI / HTTP"] --> A["agent-core :8080"]
-    A -->|MCP| I["infra-server :8000"] --> TF["terraform CLI → Azure"]
-    A -->|MCP| C["cicd-server :8001"] --> GH["GitHub REST API"]
-    A -->|MCP| R["code-intel-server :8002"] --> E["code_intel engine"]
-    A -->|MCP| O["observability-server :8003"] --> P["Prometheus :9090"]
-    P -->|scrape| A
-    G["Grafana :3000"] --> P
-```
+![Architecture](images/architecture.png)
 
 The agent connects to all four servers over streamable HTTP and builds its graph on the first
 request. If any server is unreachable, that request returns 503 and the next one retries.
@@ -117,6 +108,8 @@ Directories whose README says "Placeholder" mark planned work.
 
 ## CI/CD and security
 
+![Delivery pipeline](images/pipeline.png)
+
 **Security-gated CI.** `security.yml` runs on every push/PR and blocks on high
 severity: Gitleaks (secrets), Semgrep (`--config auto --error`), Trivy `fs`
 (deps) + `config` (IaC over `infra/`) + `image` (built service images). Syft
@@ -134,6 +127,8 @@ Not built: ArgoCD GitOps + Kyverno (needs live AKS), SonarQube,
 ---
 
 ## Code intelligence
+
+![How a review works](images/code-review.png)
 
 `code_intel` splits a repo or diff into chunks, retrieves the relevant ones, analyzes them and returns
 findings with a file, line, severity and optional patch. The default analyzer is a deterministic,
@@ -156,4 +151,4 @@ shows the dashboard, and the agent reads the same data through `observability-se
 | One MCP server per domain | Each has only the operations it needs, and its own audit log |
 | Deterministic PR gate | The same diff always gets the same verdict |
 | In-memory vector store with hashing embeddings | Runs offline with no extra service; pgvector is the planned upgrade |
-| Static chat UI without a build step | Three files, no frontend toolchain to maintain |
+| Static chat UI without a build step | Plain ES modules, no frontend toolchain to maintain |
