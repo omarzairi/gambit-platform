@@ -3,6 +3,8 @@
 The agent is treated as untrusted. A model can be wrong, or be steered by text it reads in code, logs
 or tool output, so the limits below sit outside the prompt.
 
+![Approval flow](images/approval-flow.png)
+
 ## What is enforced
 
 | Control | Where |
@@ -13,7 +15,7 @@ or tool output, so the limits below sit outside the prompt.
 | Every tool call is appended to the server's `audit.log` | each server's `audit.py` |
 | Code analysis cannot read outside `TARGET_REPO_DIR`, and the repo is mounted read-only | `code-intel-server/config.py`, `docker-compose.yml` |
 | Prometheus access is query-only | `observability-server/prometheus.py` |
-| The chat UI inserts model output as text, never as HTML | `agent-core/api/static/app.js`, tested in `tests/test_ui.py` |
+| The chat UI inserts model output as text, never as HTML | `agent-core/api/static/js/dom.js`, tested in `tests/test_ui.py` |
 | Containers run as non-root; compose publishes ports on localhost only | Dockerfiles, `docker-compose.yml` |
 
 ## Pipeline
