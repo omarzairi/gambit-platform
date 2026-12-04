@@ -30,6 +30,7 @@ Defaults: `anthropic` / `claude-sonnet-4-6`. Swap providers via env vars only.
 | Method | Path | Body | Returns |
 |--------|------|------|---------|
 | GET | `/` | — | chat UI (static files in `api/static/`, no build step) |
+| GET | `/servers` | — | which MCP servers are reachable |
 | GET | `/health` | — | `{"status":"ok"}` |
 | GET | `/metrics` | — | Prometheus metrics (`metrics.py`) |
 | POST | `/chat` | `{thread_id, message}` | `{"status":"complete","response":...}` **or** `{"status":"awaiting_confirmation","interrupt":{...}}` |
@@ -37,6 +38,14 @@ Defaults: `anthropic` / `claude-sonnet-4-6`. Swap providers via env vars only.
 
 State is keyed by `thread_id` via the graph checkpointer (in-memory for Phase 1,
 single process — swap in a persistent checkpointer for multi-worker/production).
+
+Both POST responses also include `steps`: the tools that ran in the turn, each `done`, `declined` or `error`.
+
+## Chat UI
+
+Plain HTML, CSS and ES modules in `api/static/`, with no build step and no third-party requests.
+Asset sources and licenses are in [`CREDITS.md`](api/static/CREDITS.md). Test it with
+`node --test ui-tests/*.test.mjs` (Node 22+).
 
 ## Run
 
