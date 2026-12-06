@@ -2,6 +2,8 @@
 
 CI/CD assets for Gambit.
 
+![Delivery pipeline](../docs/images/pipeline.png)
+
 > **Note on workflow location:** The runnable GitHub Actions workflow lives at the repository root
 > in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) — that is the **authoritative** path,
 > because GitHub Actions only auto-discovers workflows under the repo-root `.github/workflows/`.
