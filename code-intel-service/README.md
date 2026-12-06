@@ -3,6 +3,8 @@
 Importable engine (`code_intel`) that ingests a repo, retrieves relevant code, and
 produces structured findings. Phase 3 of the Gambit roadmap (`PROJECT_VISION.md` §5.4).
 
+![How a review works](../docs/images/code-review.png)
+
 ## Pipeline
 `chunk_repo` (ast for `.py`, line-window fallback) → `HashingEmbedder` (deterministic,
 offline) → `InMemoryVectorStore` (cosine) → `Analyzer` → `Finding[]`.
