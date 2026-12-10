@@ -20,8 +20,9 @@
   <button id="reset" class="new-chat" type="button" aria-label="New chat"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#plus"/></svg><span>New chat</span></button>
   <section class="servers"><h2>Connected tools</h2><ul id="servers"></ul></section>
   <nav class="links" aria-label="Dashboards">
-    <a href="http://localhost:3000/d/gambit-agent" target="_blank" rel="noreferrer"><img class="logo" src="/static/brand/grafana.svg" alt="">Grafana dashboard</a>
-    <a href="http://localhost:9090/alerts" target="_blank" rel="noreferrer"><img class="logo" src="/static/brand/prometheus.svg" alt="">Prometheus alerts</a>
+    <!-- Loopback only: compose serves these on localhost without TLS. -->
+    <a href="http://localhost:3000/d/gambit-agent" target="_blank" rel="noreferrer"><img class="logo" src="/static/brand/grafana.svg" alt="">Grafana dashboard</a> <!-- nosemgrep: html.security.plaintext-http-link.plaintext-http-link -->
+    <a href="http://localhost:9090/alerts" target="_blank" rel="noreferrer"><img class="logo" src="/static/brand/prometheus.svg" alt="">Prometheus alerts</a> <!-- nosemgrep: html.security.plaintext-http-link.plaintext-http-link -->
     <a href="/docs" target="_blank"><img class="logo" src="/static/brand/fastapi.svg" alt="">API reference</a>
   </nav>
 </aside>
