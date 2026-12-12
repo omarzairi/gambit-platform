@@ -1,7 +1,7 @@
 # Agent Core
 
-A LangGraph + FastAPI service: it chats with the user, calls the Infra MCP
-server's Terraform tools, and **requires explicit human confirmation before any
+A LangGraph + FastAPI service: it chats with the user, calls the tools of four MCP
+servers (infra, CI/CD, code-intel, observability), and **requires explicit human confirmation before any
 destructive action** (`terraform_apply` / `terraform_destroy`).
 
 ## Graph
@@ -29,7 +29,9 @@ Defaults: `anthropic` / `claude-sonnet-4-6`. Swap providers via env vars only.
 
 | Method | Path | Body | Returns |
 |--------|------|------|---------|
+| GET | `/` | — | chat UI (static files in `api/static/`, no build step) |
 | GET | `/health` | — | `{"status":"ok"}` |
+| GET | `/metrics` | — | Prometheus metrics (`metrics.py`) |
 | POST | `/chat` | `{thread_id, message}` | `{"status":"complete","response":...}` **or** `{"status":"awaiting_confirmation","interrupt":{...}}` |
 | POST | `/confirm` | `{thread_id, decision}` | resumes the paused graph; same response shapes |
 
@@ -40,17 +42,17 @@ single process — swap in a persistent checkpointer for multi-worker/production
 
 ```bash
 pip install -r requirements.txt
-# needs ANTHROPIC_API_KEY set, and the Infra MCP server reachable at MCP_INFRA_URL
+# needs ANTHROPIC_API_KEY set, and all four MCP servers reachable (URLs in config.py)
 uvicorn api.app:app --host 0.0.0.0 --port 8080
 ```
 
-Usually run via the root `docker-compose.yml` alongside the Infra MCP server.
+Usually run via the root `docker-compose.yml` alongside the MCP servers.
 
 ## Test
 
 ```bash
 pip install -r requirements.txt
-pytest        # routing tests need no LLM or MCP connection
+pytest        # needs no LLM or MCP connection; test_gate.py scripts the model
 ```
 
 ## Example
